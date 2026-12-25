@@ -216,6 +216,161 @@ fun UniversalScreen(
             }
         }
 
+        // Live Upload / Active Transfer Progress Bar right below the Drop Deck
+        val localUpload = state.uploadProgress
+        val activeUniversal = state.transfers.filter {
+            it.channel == "universal" && it.status == "transferring"
+        }
+        if (localUpload != null) {
+            item {
+                val pct = if (localUpload.totalBytes > 0) {
+                    (localUpload.bytesDone.toFloat() / localUpload.totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else 0.5f
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CarbonSurface)
+                        .border(1.dp, SignalRedLine, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusChip("UPLOADING", SignalRedTint, Color(0xFFFF6B72))
+                        Text(
+                            localUpload.title,
+                            color = InkPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (localUpload.totalBytes > 0) {
+                            Text(
+                                "${(pct * 100).toInt()}%",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .background(CarbonHover, RoundedCornerShape(3.dp))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(pct)
+                                .fillMaxHeight()
+                                .background(SignalRed, RoundedCornerShape(3.dp))
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            if (localUpload.totalBytes > 0)
+                                "${localUpload.phase} · ${formatBytes(localUpload.bytesDone)} / ${formatBytes(localUpload.totalBytes)}"
+                            else localUpload.phase,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            color = InkSecondary
+                        )
+                        if (localUpload.speedBps > 0) {
+                            Text(
+                                "${formatBytes(localUpload.speedBps)}/s",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                color = InkMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        items(activeUniversal, key = { "active-${it.transferId}" }) { tx ->
+            val pct = if (tx.totalBytes > 0) {
+                (tx.bytesTransferred.toFloat() / tx.totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            val isUpload = tx.direction == "send"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CarbonSurface)
+                    .border(1.dp, if (isUpload) SignalRedLine else LineDefault, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusChip(
+                        if (isUpload) "UPLOADING" else "DOWNLOADING",
+                        if (isUpload) SignalRedTint else StatusGreenTint,
+                        if (isUpload) Color(0xFFFF6B72) else StatusGreen
+                    )
+                    Text(
+                        tx.title,
+                        color = InkPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${(pct * 100).toInt()}%",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .background(CarbonHover, RoundedCornerShape(3.dp))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(pct)
+                            .fillMaxHeight()
+                            .background(SignalRed, RoundedCornerShape(3.dp))
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "${if (isUpload) "To" else "From"} ${tx.peerName} · ${formatBytes(tx.bytesTransferred)} / ${formatBytes(tx.totalBytes)}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        color = InkSecondary
+                    )
+                    Text(
+                        "${formatBytes(tx.speedBytesPerSec)}/s",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        color = InkMuted
+                    )
+                }
+            }
+        }
+
         // Underline filter strip
         item {
             Column {
@@ -690,8 +845,37 @@ fun PrivateScreen(
                 )
                 if (tx.status == "transferring" && tx.totalBytes > 0) {
                     val pct = (tx.bytesTransferred.toFloat() / tx.totalBytes.toFloat()).coerceIn(0f, 1f)
-                    Box(Modifier.fillMaxWidth().height(3.dp).background(CarbonHover)) {
-                        Box(Modifier.fillMaxWidth(pct).fillMaxHeight().background(SignalRed))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .background(CarbonHover, RoundedCornerShape(3.dp))
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(pct)
+                                    .fillMaxHeight()
+                                    .background(SignalRed, RoundedCornerShape(3.dp))
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "${formatBytes(tx.bytesTransferred)} / ${formatBytes(tx.totalBytes)} (${(pct * 100).toInt()}%)",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                color = InkSecondary
+                            )
+                            Text(
+                                "${formatBytes(tx.speedBytesPerSec)}/s",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                color = InkMuted
+                            )
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1257,6 +1441,48 @@ fun SettingsScreen(state: RaktaktoUiState, vm: RaktaktoViewModel) {
                         SharpActionButton("Rotate PIN", compact = true, onClick = { vm.rotatePin() })
                         SharpActionButton("Clear Feed", dangerOutline = true, compact = true, onClick = { vm.clearUniversalFeed() })
                     }
+                }
+            }
+        }
+
+        // App Updates (GitHub Releases)
+        item {
+            val currentVer = remember { UpdateChecker.currentVersionName(ctx) }
+            val upd = state.updateInfo
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CarbonSurface)
+                    .border(1.dp, LineSubtle, RoundedCornerShape(10.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SectionEyebrow("App Updates · v$currentVer")
+                Text(
+                    text = when {
+                        state.updateDownloading -> "Downloading v${upd?.latestVersion}… ${formatBytes(state.updateDownloadBytes)} / ${formatBytes(state.updateTotalBytes)}"
+                        upd?.updateAvailable == true -> "v${upd.latestVersion} is ready to install from GitHub Releases."
+                        else -> "Checks GitHub Releases (jarif098/raktakto-drop) automatically."
+                    },
+                    fontSize = 12.sp,
+                    color = InkSecondary
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (upd?.updateAvailable == true && !state.updateDownloading) {
+                        SharpActionButton(
+                            text = "Install v${upd.latestVersion}",
+                            primary = true,
+                            compact = true,
+                            onClick = { vm.downloadAndInstallUpdate(ctx) }
+                        )
+                    }
+                    SharpActionButton(
+                        text = if (state.checkingUpdate) "Checking..." else "Check for Updates",
+                        compact = true,
+                        enabled = !state.checkingUpdate && !state.updateDownloading,
+                        onClick = { vm.checkForUpdates(manual = true) }
+                    )
                 }
             }
         }

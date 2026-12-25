@@ -1,10 +1,21 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, Save, RefreshCw, Trash2 } from "lucide-react";
-import { api, type AppSettings, type IncomingPolicy, type LocalNodeInfo } from "../lib/api";
+import { FolderOpen, Save, RefreshCw, Trash2, Download } from "lucide-react";
+import {
+  api,
+  type AppSettings,
+  type IncomingPolicy,
+  type LocalNodeInfo,
+  type UpdateCheckResult,
+  type UpdateDownloadProgress,
+} from "../lib/api";
 
 interface SettingsViewProps {
   settings: AppSettings | null;
   localInfo: LocalNodeInfo | null;
+  updateInfo: UpdateCheckResult | null;
+  updateDownloading: UpdateDownloadProgress | null;
+  onCheckUpdate: () => Promise<void>;
+  onInstallUpdate: () => Promise<void>;
   onSettingsSaved: (s: AppSettings) => void;
   onLocalRefreshed: (info: LocalNodeInfo) => void;
   onNotify: (msg: string) => void;
@@ -13,12 +24,17 @@ interface SettingsViewProps {
 export function SettingsView({
   settings,
   localInfo,
+  updateInfo,
+  updateDownloading,
+  onCheckUpdate,
+  onInstallUpdate,
   onSettingsSaved,
   onLocalRefreshed,
   onNotify,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<AppSettings | null>(settings);
   const [saving, setSaving] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   useEffect(() => {
     setDraft(settings);
@@ -200,6 +216,46 @@ export function SettingsView({
           </div>
         </div>
       )}
+
+      <div className="settings-group">
+        <div className="settings-row">
+          <div>
+            <div className="settings-label">
+              App Updates · v{updateInfo?.current_version ?? "0.1.0"}
+            </div>
+            <div className="settings-hint">
+              {updateDownloading
+                ? `Downloading v${updateInfo?.latest_version}… ${updateDownloading.percent.toFixed(0)}%`
+                : updateInfo?.update_available
+                ? `v${updateInfo.latest_version} is available from GitHub Releases.`
+                : "Checks GitHub Releases (jarif098/raktakto-drop) automatically on startup."}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            {updateInfo?.update_available && !updateDownloading && (
+              <button className="btn btn-xs btn-red" onClick={onInstallUpdate}>
+                <Download size={12} />
+                Install v{updateInfo.latest_version}
+              </button>
+            )}
+            <button
+              className="btn btn-xs"
+              disabled={checkingUpdate || !!updateDownloading}
+              onClick={async () => {
+                setCheckingUpdate(true);
+                try {
+                  await onCheckUpdate();
+                } finally {
+                  setCheckingUpdate(false);
+                }
+              }}
+            >
+              <RefreshCw size={12} />
+              {checkingUpdate ? "Checking..." : "Check Now"}
+            </button>
+          </div>
+        </div>
+      </div>
     </>
   );
 }

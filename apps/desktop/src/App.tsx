@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Upload, X, Copy, Check } from "lucide-react";
+import { Upload, X, Copy, Check, Download } from "lucide-react";
 import {
   api,
   type AppEvent,
@@ -11,6 +11,8 @@ import {
   type PrivateOfferRequest,
   type TransferProgress,
   type UniversalDropItem,
+  type UpdateCheckResult,
+  type UpdateDownloadProgress,
 } from "./lib/api";
 import { Titlebar } from "./components/Titlebar";
 import { Sidebar, type NavTab } from "./components/Sidebar";
@@ -38,6 +40,10 @@ export function App() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [copiedUri, setCopiedUri] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [preparingUpload, setPreparingUpload] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateDownloading, setUpdateDownloading] = useState<UpdateDownloadProgress | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; msg: string }[]>([]);
 
   const notify = useCallback((msg: string) => {
@@ -182,6 +188,54 @@ export function App() {
     };
   }, [notify, refreshHistory]);
 
+  const checkForUpdates = useCallback(
+    async (manual: boolean) => {
+      try {
+        const res = await api.checkUpdate();
+        setUpdateInfo(res);
+        if (res.update_available) {
+          setUpdateDismissed(false);
+          if (manual) notify(`Update v${res.latest_version} is available`);
+        } else if (manual) {
+          notify(`You're up to date (v${res.current_version})`);
+        }
+      } catch (err) {
+        if (manual) notify(`${err}`);
+      }
+    },
+    [notify]
+  );
+
+  const installAvailableUpdate = useCallback(async () => {
+    if (!updateInfo?.download_url || !updateInfo.asset_name) {
+      if (updateInfo?.release_url) {
+        await api.openExternalUrl(updateInfo.release_url);
+      }
+      return;
+    }
+    setUpdateDownloading({ downloaded: 0, total: updateInfo.asset_size, percent: 0 });
+    try {
+      await api.installUpdate(updateInfo.download_url, updateInfo.asset_name);
+    } catch (err) {
+      setUpdateDownloading(null);
+      notify(`Update failed: ${err}`);
+    }
+  }, [updateInfo, notify]);
+
+  useEffect(() => {
+    let unlistenProgress: (() => void) | null = null;
+    api.onUpdateProgress((p) => setUpdateDownloading(p)).then((fn) => {
+      unlistenProgress = fn;
+    });
+    const timer = setTimeout(() => {
+      checkForUpdates(false);
+    }, 2500);
+    return () => {
+      clearTimeout(timer);
+      if (unlistenProgress) unlistenProgress();
+    };
+  }, [checkForUpdates]);
+
   useEffect(() => {
     let unlistenDrop: (() => void) | null = null;
     let unlistenHover: (() => void)[] = [];
@@ -189,7 +243,15 @@ export function App() {
       .onOsFileDrop((paths) => {
         setIsDragOver(false);
         setTab("universal");
-        api.dropUniversalPaths(paths).catch((e) => notify(`Drop failed: ${e}`));
+        setPreparingUpload(
+          paths.length === 1
+            ? paths[0].split(/[\\/]/).pop() || "file"
+            : `${paths.length} files`
+        );
+        api
+          .dropUniversalPaths(paths)
+          .catch((e) => notify(`Drop failed: ${e}`))
+          .finally(() => setPreparingUpload(null));
       })
       .then((fn) => {
         unlistenDrop = fn;
@@ -260,12 +322,48 @@ export function App() {
         />
 
         <main className="workspace">
+          {updateInfo?.update_available && !updateDismissed && (
+            <div className="update-banner">
+              <div className="update-banner-main">
+                <span className="chip chip-red">UPDATE v{updateInfo.latest_version}</span>
+                <span style={{ fontSize: 12.5, color: "var(--ink)" }}>
+                  {updateDownloading
+                    ? `Downloading installer… ${updateDownloading.percent.toFixed(0)}% (${formatBytes(updateDownloading.downloaded)} / ${formatBytes(updateDownloading.total)})`
+                    : `New version available (current v${updateInfo.current_version})`}
+                </span>
+              </div>
+              {updateDownloading ? (
+                <div className="tx-bar-track" style={{ width: 140 }}>
+                  <div
+                    className="tx-bar-fill"
+                    style={{ width: `${Math.min(100, updateDownloading.percent)}%` }}
+                  />
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button className="btn btn-xs btn-red" onClick={installAvailableUpdate}>
+                    <Download size={12} />
+                    Update Now
+                  </button>
+                  <button
+                    className="btn btn-xs btn-subtle"
+                    onClick={() => setUpdateDismissed(true)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === "universal" && (
             <UniversalDropView
               items={feed}
               transfers={transfers}
               connectedCount={connectedCount}
               isDragOver={isDragOver}
+              preparingUpload={preparingUpload}
+              onPreparingChange={setPreparingUpload}
               onPreview={setPreviewItem}
               onGoDevices={() => setTab("devices")}
               onNotify={notify}
@@ -296,6 +394,10 @@ export function App() {
             <SettingsView
               settings={settings}
               localInfo={localInfo}
+              updateInfo={updateInfo}
+              updateDownloading={updateDownloading}
+              onCheckUpdate={() => checkForUpdates(true)}
+              onInstallUpdate={installAvailableUpdate}
               onSettingsSaved={setSettings}
               onLocalRefreshed={setLocalInfo}
               onNotify={notify}

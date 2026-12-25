@@ -151,6 +151,23 @@ export interface AppSettings {
   listen_port: number;
 }
 
+export interface UpdateCheckResult {
+  update_available: boolean;
+  current_version: string;
+  latest_version: string;
+  release_url: string;
+  release_notes: string;
+  download_url?: string | null;
+  asset_name?: string | null;
+  asset_size: number;
+}
+
+export interface UpdateDownloadProgress {
+  downloaded: number;
+  total: number;
+  percent: number;
+}
+
 export type AppEvent =
   | { type: "node_ready"; payload: LocalNodeInfo }
   | { type: "device_updated"; payload: DeviceInfo }
@@ -241,6 +258,9 @@ export const api = {
   readTextPreview: (path: string) => invoke<string>("cmd_read_text_preview", { path }),
   clearUniversalFeed: () => invoke<void>("cmd_clear_universal_feed"),
   clearHistory: () => invoke<void>("cmd_clear_history"),
+  checkUpdate: () => invoke<UpdateCheckResult>("cmd_check_update"),
+  installUpdate: (downloadUrl: string, assetName: string) =>
+    invoke<void>("cmd_install_update", { downloadUrl, assetName }),
 
   pickFiles: async (): Promise<string[]> => {
     const res = await openDialog({ multiple: true, directory: false });
@@ -259,6 +279,8 @@ export const api = {
 
   onCoreEvent: (handler: (ev: AppEvent) => void): Promise<UnlistenFn> =>
     listen<AppEvent>("raktakto://event", (e) => handler(e.payload)),
+  onUpdateProgress: (handler: (p: UpdateDownloadProgress) => void): Promise<UnlistenFn> =>
+    listen<UpdateDownloadProgress>("raktakto://update-progress", (e) => handler(e.payload)),
   onOsFileDrop: (handler: (paths: string[]) => void): Promise<UnlistenFn> =>
     listen<{ paths: string[] }>("tauri://drag-drop", (e) => {
       if (e.payload?.paths?.length) handler(e.payload.paths);

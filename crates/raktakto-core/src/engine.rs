@@ -2193,7 +2193,7 @@ impl RaktaktoEngine {
 
     async fn handle_universal_pull_stream(
         &self,
-        _peer_id: &str,
+        peer_id: &str,
         mut send: quinn::SendStream,
         mut recv: quinn::RecvStream,
     ) {
@@ -2315,9 +2315,91 @@ impl RaktaktoEngine {
             return;
         }
 
+        let transfer_id = Uuid::now_v7().to_string();
+        let peer_name = self
+            .inner
+            .peers
+            .read()
+            .unwrap()
+            .get(peer_id)
+            .map(|p| p.info.name.clone())
+            .unwrap_or_else(|| "LAN Device".to_string());
+        let now = chrono::Utc::now().timestamp_millis();
         let cancel = self.inner.shutdown.child_token();
-        let _ = stream_file_to_writer(&path, start_offset, &mut send, &cancel, |_, _| {}).await;
+
+        self.register_active_transfer(
+            TransferProgress {
+                transfer_id: transfer_id.clone(),
+                channel: DropChannel::Universal,
+                direction: TransferDirection::Send,
+                item_id: Some(req.item_id.clone()),
+                peer_id: peer_id.to_string(),
+                peer_name,
+                title: item.title.clone(),
+                kind: item.kind,
+                status: TransferStatus::Transferring,
+                bytes_transferred: start_offset,
+                total_bytes: actual_size,
+                files_completed: 0,
+                total_files: item.file_count,
+                speed_bytes_per_sec: 0,
+                eta_seconds: None,
+                blake3_verified: false,
+                blake3_hash: None,
+                local_path: Some(path.to_string_lossy().to_string()),
+                error: None,
+                created_at: now,
+                updated_at: now,
+            },
+            cancel.clone(),
+        );
+
+        let started = std::time::Instant::now();
+        let mut last_emit = std::time::Instant::now();
+        let res = stream_file_to_writer(&path, start_offset, &mut send, &cancel, |sent_total, _| {
+            if last_emit.elapsed().as_millis() >= 100 || sent_total >= actual_size {
+                last_emit = std::time::Instant::now();
+                let elapsed = started.elapsed().as_secs_f64().max(0.001);
+                let delta = sent_total.saturating_sub(start_offset);
+                let speed = (delta as f64 / elapsed) as u64;
+                let eta = if speed > 0 && actual_size > sent_total {
+                    Some((actual_size - sent_total) / speed)
+                } else {
+                    Some(0)
+                };
+                self.update_transfer_progress(&transfer_id, sent_total, 0, speed, eta);
+            }
+        })
+        .await;
+
         let _ = send.finish();
+        match res {
+            Ok(outcome) => {
+                let _ = self.finish_transfer_success(
+                    &transfer_id,
+                    actual_size,
+                    1,
+                    outcome.avg_speed_bps,
+                    outcome.blake3_hash,
+                    Some(path.to_string_lossy().to_string()),
+                    None,
+                );
+            }
+            Err(RaktaktoError::Cancelled(_)) => {
+                let _ = self.finish_transfer_error(
+                    &transfer_id,
+                    TransferStatus::Cancelled,
+                    "Upload cancelled".to_string(),
+                );
+            }
+            Err(e) => {
+                let _ = self.finish_transfer_error(
+                    &transfer_id,
+                    TransferStatus::Failed,
+                    e.to_string(),
+                );
+            }
+        }
     }
 
     // ---- Isolated Private Drop Receiver Handlers ----

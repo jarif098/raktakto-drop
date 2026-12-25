@@ -1,11 +1,191 @@
 use base64::Engine;
+use futures_util::StreamExt;
 use raktakto_core::{
     AppSettings, DeviceInfo, DropChannel, EngineConfig, HistoryEntry, LocalNodeInfo,
     PairingRequestPrompt, PrivateOfferRequest, RaktaktoEngine, TransferProgress, UniversalDropItem,
 };
+use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tauri::{Emitter, Manager, State};
+use tokio::io::AsyncWriteExt;
+
+const GITHUB_LATEST_RELEASE_URL: &str =
+    "https://api.github.com/repos/jarif098/raktakto-drop/releases/latest";
+
+#[derive(Debug, Clone, Serialize)]
+struct UpdateCheckResult {
+    update_available: bool,
+    current_version: String,
+    latest_version: String,
+    release_url: String,
+    release_notes: String,
+    download_url: Option<String>,
+    asset_name: Option<String>,
+    asset_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UpdateDownloadProgress {
+    downloaded: u64,
+    total: u64,
+    percent: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    html_url: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+    size: u64,
+}
+
+fn parse_semver(v: &str) -> (u64, u64, u64) {
+    let trimmed = v.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
+    let mut parts = core.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+async fn cmd_check_update() -> Result<UpdateCheckResult, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let client = reqwest::Client::builder()
+        .user_agent(format!("raktakto-drop/{current}"))
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let rel: GithubRelease = client
+        .get(GITHUB_LATEST_RELEASE_URL)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Update check failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("GitHub API error: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Invalid release JSON: {e}"))?;
+
+    let latest_clean = rel.tag_name.trim_start_matches(['v', 'V']).to_string();
+    let update_available = parse_semver(&latest_clean) > parse_semver(&current);
+
+    let asset = rel.assets.iter().find(|a| {
+        let lower = a.name.to_lowercase();
+        if cfg!(target_os = "windows") {
+            lower.ends_with(".exe") || lower.ends_with(".msi")
+        } else if cfg!(target_os = "macos") {
+            lower.ends_with(".dmg")
+        } else {
+            lower.ends_with(".appimage") || lower.ends_with(".deb")
+        }
+    });
+
+    Ok(UpdateCheckResult {
+        update_available,
+        current_version: current,
+        latest_version: latest_clean,
+        release_url: rel.html_url,
+        release_notes: rel.body,
+        download_url: asset.map(|a| a.browser_download_url.clone()),
+        asset_name: asset.map(|a| a.name.clone()),
+        asset_size: asset.map(|a| a.size).unwrap_or(0),
+    })
+}
+
+#[tauri::command]
+async fn cmd_install_update(
+    app: tauri::AppHandle,
+    download_url: String,
+    asset_name: String,
+) -> Result<(), String> {
+    let current = env!("CARGO_PKG_VERSION");
+    let client = reqwest::Client::builder()
+        .user_agent(format!("raktakto-drop/{current}"))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|e| format!("Download failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Download error: {e}"))?;
+
+    let total = resp.content_length().unwrap_or(0);
+    let safe_name: String = asset_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let dest = std::env::temp_dir().join(format!("raktakto-update-{safe_name}"));
+
+    let mut file = tokio::fs::File::create(&dest)
+        .await
+        .map_err(|e| format!("Cannot create installer file: {e}"))?;
+
+    let mut stream = resp.bytes_stream();
+    let mut downloaded: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res.map_err(|e| format!("Download interrupted: {e}"))?;
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| format!("Write error: {e}"))?;
+        downloaded += chunk.len() as u64;
+        if last_emit.elapsed().as_millis() >= 80 || (total > 0 && downloaded >= total) {
+            last_emit = std::time::Instant::now();
+            let percent = if total > 0 {
+                (downloaded as f64 / total as f64) * 100.0
+            } else {
+                0.0
+            };
+            let _ = app.emit(
+                "raktakto://update-progress",
+                UpdateDownloadProgress {
+                    downloaded,
+                    total,
+                    percent,
+                },
+            );
+        }
+    }
+    file.flush().await.map_err(|e| e.to_string())?;
+    drop(file);
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new(&dest)
+            .spawn()
+            .map_err(|e| format!("Failed to launch installer: {e}"))?;
+        if let Some(state) = app.try_state::<AppState>() {
+            state.engine.shutdown();
+        }
+        app.exit(0);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = tauri_plugin_opener::open_path(&dest, None::<&str>);
+    }
+
+    Ok(())
+}
 
 struct AppState {
     engine: RaktaktoEngine,
@@ -420,6 +600,8 @@ pub fn run() {
             cmd_read_text_preview,
             cmd_clear_universal_feed,
             cmd_clear_history,
+            cmd_check_update,
+            cmd_install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Raktakto Drop");

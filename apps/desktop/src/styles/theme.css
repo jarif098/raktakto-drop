@@ -1161,3 +1161,70 @@ html, body, #root {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
   animation: rowReveal 140ms ease-out;
 }
+
+/* ---- Active Upload Progress Stack & Auto-Update Banner ---- */
+.upload-bar-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.upload-bar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 14px;
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--red-line);
+}
+
+.upload-bar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.upload-bar-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upload-bar-track-lg {
+  height: 5px;
+}
+
+.tx-bar-indeterminate {
+  width: 38%;
+  animation: raktakto-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes raktakto-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--red-tint);
+  border: 1px solid var(--red-line);
+}
+
+.update-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}

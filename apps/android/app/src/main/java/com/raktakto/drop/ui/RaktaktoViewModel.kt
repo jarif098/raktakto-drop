@@ -21,6 +21,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.FileOutputStream
 
+data class LocalUploadProgress(
+    val title: String,
+    val bytesDone: Long,
+    val totalBytes: Long,
+    val speedBps: Long = 0L,
+    val phase: String = "Preparing upload..."
+)
+
 data class RaktaktoUiState(
     val localInfo: LocalNodeInfo? = null,
     val devices: List<DeviceInfo> = emptyList(),
@@ -32,6 +40,12 @@ data class RaktaktoUiState(
     val privateTexts: List<PrivateTextMsg> = emptyList(),
     val settings: AppSettings? = null,
     val hasStorageAccess: Boolean = false,
+    val uploadProgress: LocalUploadProgress? = null,
+    val updateInfo: AndroidUpdateInfo? = null,
+    val updateDownloading: Boolean = false,
+    val updateDownloadBytes: Long = 0L,
+    val updateTotalBytes: Long = 0L,
+    val checkingUpdate: Boolean = false,
     val statusBanner: String? = null
 )
 
@@ -59,6 +73,59 @@ class RaktaktoViewModel(application: Application) : AndroidViewModel(application
             NativeCore.events.collect { raw ->
                 handleNativeEvent(raw)
             }
+        }
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(2500)
+            checkForUpdates(manual = false)
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) = viewModelScope.launch {
+        if (manual) _state.update { it.copy(checkingUpdate = true) }
+        UpdateChecker.checkLatestRelease(getApplication())
+            .onSuccess { info ->
+                _state.update { it.copy(updateInfo = info, checkingUpdate = false) }
+                if (manual) {
+                    if (info.updateAvailable) {
+                        notify("Update v${info.latestVersion} available")
+                    } else {
+                        notify("Up to date (v${info.currentVersion})")
+                    }
+                }
+            }
+            .onFailure { err ->
+                _state.update { it.copy(checkingUpdate = false) }
+                if (manual) notify("Update check failed: ${err.message}")
+            }
+    }
+
+    fun downloadAndInstallUpdate(context: Context) = viewModelScope.launch {
+        val info = _state.value.updateInfo ?: return@launch
+        val url = info.downloadUrl
+        if (url.isNullOrBlank()) {
+            notify("No APK asset found in release v${info.latestVersion}")
+            return@launch
+        }
+        _state.update {
+            it.copy(
+                updateDownloading = true,
+                updateDownloadBytes = 0L,
+                updateTotalBytes = info.assetSize
+            )
+        }
+        UpdateChecker.downloadApk(context, url, info.assetSize) { done, total ->
+            _state.update {
+                it.copy(updateDownloadBytes = done, updateTotalBytes = total)
+            }
+        }.onSuccess { apkFile ->
+            _state.update { it.copy(updateDownloading = false) }
+            val launched = UpdateChecker.installApk(context, apkFile)
+            if (!launched) {
+                notify("Allow 'Install unknown apps' for Raktakto Drop, then tap Update again")
+            }
+        }.onFailure { err ->
+            _state.update { it.copy(updateDownloading = false) }
+            notify("Update download failed: ${err.message}")
         }
     }
 
@@ -236,17 +303,32 @@ class RaktaktoViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun dropUniversalUris(context: Context, uris: List<Uri>) = viewModelScope.launch {
-        val paths = stageUris(context, uris)
-        if (paths.isNotEmpty()) {
-            NativeCore.dropUniversalPaths(paths)
-                .onSuccess {
-                    if (_state.value.devices.none { d -> d.status == "connected" }) {
-                        notify("Dropped locally — waiting for other devices on Wi-Fi")
-                    } else {
-                        notify("Dropped ${it.title} everywhere")
-                    }
+        try {
+            val paths = stageUris(context, uris)
+            if (paths.isNotEmpty()) {
+                _state.update { s ->
+                    s.copy(
+                        uploadProgress = s.uploadProgress?.copy(phase = "Hashing & syncing to LAN...")
+                            ?: LocalUploadProgress(
+                                title = if (paths.size == 1) File(paths[0]).name else "${paths.size} files",
+                                bytesDone = 0L,
+                                totalBytes = 0L,
+                                phase = "Hashing & syncing to LAN..."
+                            )
+                    )
                 }
-                .onFailure { notify(it.message ?: "Drop failed") }
+                NativeCore.dropUniversalPaths(paths)
+                    .onSuccess {
+                        if (_state.value.devices.none { d -> d.status == "connected" }) {
+                            notify("Dropped locally — waiting for other devices on Wi-Fi")
+                        } else {
+                            notify("Dropped ${it.title} everywhere")
+                        }
+                    }
+                    .onFailure { notify(it.message ?: "Drop failed") }
+            }
+        } finally {
+            _state.update { it.copy(uploadProgress = null) }
         }
     }
 
@@ -267,10 +349,19 @@ class RaktaktoViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun sendPrivateUris(context: Context, peerIds: List<String>, uris: List<Uri>) = viewModelScope.launch {
-        val paths = stageUris(context, uris)
-        if (paths.isNotEmpty()) {
-            NativeCore.sendPrivatePaths(peerIds, paths)
-                .onFailure { notify("Private send failed: ${it.message}") }
+        try {
+            val paths = stageUris(context, uris)
+            if (paths.isNotEmpty()) {
+                _state.update { s ->
+                    s.copy(
+                        uploadProgress = s.uploadProgress?.copy(phase = "Starting private upload...")
+                    )
+                }
+                NativeCore.sendPrivatePaths(peerIds, paths)
+                    .onFailure { notify("Private send failed: ${it.message}") }
+            }
+        } finally {
+            _state.update { it.copy(uploadProgress = null) }
         }
     }
 
@@ -361,11 +452,40 @@ class RaktaktoViewModel(application: Application) : AndroidViewModel(application
         withContext(Dispatchers.IO) {
             val out = mutableListOf<String>()
             val stageDir = File(context.cacheDir, "picked_drop").apply { mkdirs() }
-            for (uri in uris) {
-                val name = context.contentResolver
-                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-                    ?: "file_${System.currentTimeMillis()}"
+
+            val meta = uris.map { uri ->
+                var name: String? = null
+                var size = 0L
+                context.contentResolver
+                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                    ?.use { c ->
+                        if (c.moveToFirst()) {
+                            name = c.getString(0)
+                            if (!c.isNull(1)) size = c.getLong(1)
+                        }
+                    }
+                Triple(uri, name ?: "file_${System.currentTimeMillis()}", size.coerceAtLeast(0L))
+            }
+
+            val grandTotal = meta.sumOf { it.third }
+            val titleLabel = if (meta.size == 1) meta[0].second else "${meta.size} files"
+            var copiedTotal = 0L
+            val startedAt = System.currentTimeMillis()
+            var lastEmit = 0L
+
+            _state.update {
+                it.copy(
+                    uploadProgress = LocalUploadProgress(
+                        title = titleLabel,
+                        bytesDone = 0L,
+                        totalBytes = grandTotal,
+                        speedBps = 0L,
+                        phase = "Preparing upload..."
+                    )
+                )
+            }
+
+            for ((uri, name, _) in meta) {
                 val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
                 val dest = File(stageDir, safe)
                 context.contentResolver.openInputStream(uri)?.use { input ->
@@ -375,6 +495,24 @@ class RaktaktoViewModel(application: Application) : AndroidViewModel(application
                             val n = input.read(buf)
                             if (n <= 0) break
                             output.write(buf, 0, n)
+                            copiedTotal += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 80 || (grandTotal > 0 && copiedTotal >= grandTotal)) {
+                                lastEmit = now
+                                val elapsedSec = ((now - startedAt).coerceAtLeast(1L)) / 1000.0
+                                val speed = (copiedTotal / elapsedSec).toLong()
+                                _state.update {
+                                    it.copy(
+                                        uploadProgress = LocalUploadProgress(
+                                            title = name,
+                                            bytesDone = copiedTotal,
+                                            totalBytes = grandTotal.coerceAtLeast(copiedTotal),
+                                            speedBps = speed,
+                                            phase = "Preparing upload..."
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                     out.add(dest.absolutePath)

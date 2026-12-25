@@ -245,6 +245,77 @@ private fun RaktaktoMobileShell(vm: RaktaktoViewModel) {
                     }
                     HorizontalDivider(color = SignalRedLine)
                 }
+                val upd = state.updateInfo
+                if (upd != null && upd.updateAvailable) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CarbonSurface)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (state.updateDownloading) {
+                                        val pct = if (state.updateTotalBytes > 0) {
+                                            ((state.updateDownloadBytes * 100) / state.updateTotalBytes).toInt()
+                                        } else 0
+                                        "Downloading v${upd.latestVersion} · $pct%"
+                                    } else {
+                                        "Update v${upd.latestVersion} available"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (state.updateDownloading) {
+                                        "${formatBytes(state.updateDownloadBytes)} / ${formatBytes(state.updateTotalBytes)}"
+                                    } else {
+                                        "Current v${upd.currentVersion} · Tap to install from GitHub"
+                                    },
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = InkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!state.updateDownloading) {
+                                SharpActionButton(
+                                    text = "Update",
+                                    primary = true,
+                                    compact = true,
+                                    onClick = { vm.downloadAndInstallUpdate(ctx) }
+                                )
+                            }
+                        }
+                        if (state.updateDownloading && state.updateTotalBytes > 0) {
+                            val pct = (state.updateDownloadBytes.toFloat() / state.updateTotalBytes.toFloat()).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .background(CarbonHover, RoundedCornerShape(2.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(pct)
+                                        .fillMaxHeight()
+                                        .background(SignalRed, RoundedCornerShape(2.dp))
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = LineSubtle)
+                }
             }
         },
         bottomBar = {

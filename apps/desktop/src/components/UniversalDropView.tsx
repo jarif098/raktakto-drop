@@ -43,6 +43,8 @@ interface UniversalDropViewProps {
   transfers: TransferProgress[];
   connectedCount: number;
   isDragOver: boolean;
+  preparingUpload: string | null;
+  onPreparingChange: (label: string | null) => void;
   onPreview: (item: UniversalDropItem) => void;
   onGoDevices: () => void;
   onNotify: (msg: string) => void;
@@ -55,6 +57,8 @@ export function UniversalDropView({
   transfers,
   connectedCount,
   isDragOver,
+  preparingUpload,
+  onPreparingChange,
   onPreview,
   onGoDevices,
   onNotify,
@@ -74,6 +78,11 @@ export function UniversalDropView({
     }
     return map;
   }, [transfers]);
+
+  const activeUniversalTransfers = useMemo(
+    () => transfers.filter((t) => t.channel === "universal" && t.status === "transferring"),
+    [transfers]
+  );
 
   const counts = useMemo(() => {
     let files = 0, images = 0, text = 0, folders = 0;
@@ -123,6 +132,11 @@ export function UniversalDropView({
   async function handlePickFiles() {
     const paths = await api.pickFiles();
     if (!paths.length) return;
+    onPreparingChange(
+      paths.length === 1
+        ? paths[0].split(/[\\/]/).pop() || "file"
+        : `${paths.length} files`
+    );
     try {
       await api.dropUniversalPaths(paths);
       if (connectedCount === 0) {
@@ -130,16 +144,21 @@ export function UniversalDropView({
       }
     } catch (e) {
       onNotify(`Drop failed: ${e}`);
+    } finally {
+      onPreparingChange(null);
     }
   }
 
   async function handlePickFolder() {
     const folder = await api.pickFolder();
     if (!folder) return;
+    onPreparingChange(folder.split(/[\\/]/).pop() || "folder");
     try {
       await api.dropUniversalPaths([folder]);
     } catch (e) {
       onNotify(`Folder drop failed: ${e}`);
+    } finally {
+      onPreparingChange(null);
     }
   }
 
@@ -284,6 +303,64 @@ export function UniversalDropView({
         </div>
       </section>
 
+      {(preparingUpload || activeUniversalTransfers.length > 0) && (
+        <div className="upload-bar-stack">
+          {preparingUpload && (
+            <div className="upload-bar-card">
+              <div className="upload-bar-head">
+                <span className="chip chip-red">UPLOADING</span>
+                <span className="upload-bar-title">{preparingUpload}</span>
+                <span className="mono" style={{ fontSize: 11, color: "var(--ink-2)" }}>
+                  Hashing &amp; syncing...
+                </span>
+              </div>
+              <div className="tx-bar-track upload-bar-track-lg">
+                <div className="tx-bar-fill tx-bar-indeterminate" />
+              </div>
+            </div>
+          )}
+
+          {activeUniversalTransfers.map((tx) => {
+            const pct =
+              tx.total_bytes > 0
+                ? Math.min(100, (tx.bytes_transferred / tx.total_bytes) * 100)
+                : 0;
+            const isUpload = tx.direction === "send";
+            return (
+              <div key={tx.transfer_id} className="upload-bar-card">
+                <div className="upload-bar-head">
+                  <span className={`chip ${isUpload ? "chip-red" : "chip-ok"}`}>
+                    {isUpload ? "UPLOADING" : "DOWNLOADING"}
+                  </span>
+                  <span className="upload-bar-title">{tx.title}</span>
+                  <span className="mono" style={{ fontSize: 11, color: "var(--ink-2)" }}>
+                    {pct.toFixed(0)}%
+                  </span>
+                  <button
+                    className="btn btn-xs btn-danger-outline"
+                    onClick={() => api.cancelTransfer(tx.transfer_id)}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+                <div className="tx-bar-track upload-bar-track-lg">
+                  <div className="tx-bar-fill" style={{ width: `${pct}%` }} />
+                </div>
+                <div className="tx-bar-meta">
+                  <span>
+                    {isUpload ? "To" : "From"} {tx.peer_name} · {formatBytes(tx.bytes_transferred)} /{" "}
+                    {formatBytes(tx.total_bytes)}
+                  </span>
+                  <span>
+                    {formatSpeed(tx.speed_bytes_per_sec)} {formatEta(tx.eta_seconds)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="feed-bar">
         <div className="tab-strip">
           {(
@@ -400,6 +477,7 @@ export function UniversalDropView({
                       </div>
                       <div className="tx-bar-meta">
                         <span>
+                          {activeTx.direction === "send" ? "Uploading" : "Downloading"} ·{" "}
                           {formatBytes(activeTx.bytes_transferred)} / {formatBytes(activeTx.total_bytes)} ({pct.toFixed(0)}%)
                         </span>
                         <span>
