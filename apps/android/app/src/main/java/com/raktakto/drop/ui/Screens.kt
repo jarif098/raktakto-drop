@@ -67,6 +67,10 @@ fun UniversalScreen(
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.dropUniversalUris(ctx, uris)
     }
+    val bzzhrPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.uploadUriToBzzhr(ctx, uri)
+    }
+    var showBzzhrLinks by remember { mutableStateOf(false) }
 
     val onlineCount = state.devices.count { it.status == "connected" }
     val filtered = remember(state.feed, filter) {
@@ -325,6 +329,13 @@ fun UniversalScreen(
                                     Icon(Icons.Default.ContentPaste, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(15.dp))
                                 }
                             )
+                            SharpActionButton(
+                                text = "bzzhr",
+                                onClick = { bzzhrPicker.launch(arrayOf("*/*")) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.CloudUpload, contentDescription = null, tint = VoltLime, modifier = Modifier.size(15.dp))
+                                }
+                            )
                         }
                     }
                 }
@@ -363,6 +374,119 @@ fun UniversalScreen(
                             textDraft = ""
                         }
                     )
+                }
+            }
+        }
+
+        // Live bzzhr external upload progress card
+        state.bzzhrUpload?.let { bz ->
+            item {
+                val pct = if (bz.total > 0) (bz.uploaded.toFloat() / bz.total.toFloat()).coerceIn(0f, 1f) else 0.15f
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CarbonSurface)
+                        .border(1.dp, VoltLimeLine, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusChip("BZZHR", VoltLimeTint, VoltLime)
+                        Text(
+                            bz.filename,
+                            color = InkPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${(pct * 100).toInt()}%",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkPrimary
+                        )
+                        SharpActionButton("Cancel", dangerOutline = true, compact = true, onClick = { vm.cancelBzzhrUpload() })
+                    }
+                    Box(Modifier.fillMaxWidth().height(5.dp).background(CarbonHover, CircleShape)) {
+                        Box(Modifier.fillMaxWidth(pct).fillMaxHeight().background(VoltLime, CircleShape))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            "${formatBytes(bz.uploaded)} / ${formatBytes(bz.total)} · w.bzzhr.co",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = InkSecondary
+                        )
+                        Text(
+                            "${formatBytes(bz.speedBps)}/s",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = InkMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        // Saved external bzzhr links strip
+        if (state.bzzhrLinks.isNotEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CarbonSurface)
+                        .border(1.dp, LineSubtle, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { showBzzhrLinks = !showBzzhrLinks },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = VoltLime, modifier = Modifier.size(15.dp))
+                            Text("bzzhr Links (${state.bzzhrLinks.size})", color = InkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(if (showBzzhrLinks) "Hide" else "Show", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = InkMuted)
+                    }
+                    val visible = if (showBzzhrLinks) state.bzzhrLinks else state.bzzhrLinks.take(1)
+                    visible.forEach { link ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CarbonWell)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(link.filename, color = InkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(link.url, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = StatusGreen, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            SharpActionButton("Copy", primary = true, compact = true, onClick = {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("bzzhr link", link.url))
+                                vm.notify("Copied ${link.url}")
+                            })
+                            IconButton(
+                                onClick = { vm.removeBzzhrLink(ctx, link.fileId) },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove", tint = InkMuted, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -746,6 +870,15 @@ private fun UniversalRowCard(
             }
 
             Spacer(Modifier.weight(1f))
+
+            if (!isText && item.availableLocally && !item.localPath.isNullOrBlank() && item.fileCount == 1) {
+                IconButton(
+                    onClick = { vm.uploadFileToBzzhr(ctx, item.localPath) },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = "Upload to bzzhr", tint = VoltLime, modifier = Modifier.size(16.dp))
+                }
+            }
 
             IconButton(
                 onClick = { vm.deleteUniversalItem(item.id) },

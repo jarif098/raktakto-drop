@@ -4,6 +4,8 @@ import {
   api,
   type AppEvent,
   type AppSettings,
+  type BzzhrUploadProgress,
+  type BzzhrUploadResult,
   type DeviceInfo,
   type HistoryEntry,
   type LocalNodeInfo,
@@ -18,6 +20,7 @@ import { Titlebar } from "./components/Titlebar";
 import { Sidebar, type NavTab } from "./components/Sidebar";
 import { UniversalDropView } from "./components/UniversalDropView";
 import { PrivateDropView, type PrivateTextMessage } from "./components/PrivateDropView";
+import { ShareLinkView } from "./components/ShareLinkView";
 import { DevicesView } from "./components/DevicesView";
 import { HistoryView } from "./components/HistoryView";
 import { SettingsView } from "./components/SettingsView";
@@ -46,6 +49,15 @@ export function App() {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateDownloading, setUpdateDownloading] = useState<UpdateDownloadProgress | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [bzzhrUploads, setBzzhrUploads] = useState<BzzhrUploadProgress[]>([]);
+  const [bzzhrLinks, setBzzhrLinks] = useState<BzzhrUploadResult[]>(() => {
+    try {
+      const raw = localStorage.getItem("raktakto.bzzhr.links");
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const [toasts, setToasts] = useState<{ id: number; msg: string }[]>([]);
 
   const notify = useCallback((msg: string) => {
@@ -226,8 +238,25 @@ export function App() {
 
   useEffect(() => {
     let unlistenProgress: (() => void) | null = null;
+    let unlistenBzzhr: (() => void) | null = null;
     api.onUpdateProgress((p) => setUpdateDownloading(p)).then((fn) => {
       unlistenProgress = fn;
+    });
+    api.onBzzhrProgress((p) => {
+      setBzzhrUploads((prev) => {
+        if (p.status === "completed") {
+          return prev.filter((x) => x.upload_id !== p.upload_id);
+        }
+        const idx = prev.findIndex((x) => x.upload_id === p.upload_id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = p;
+          return next;
+        }
+        return [p, ...prev];
+      });
+    }).then((fn) => {
+      unlistenBzzhr = fn;
     });
     const timer = setTimeout(() => {
       checkForUpdates(false);
@@ -235,8 +264,43 @@ export function App() {
     return () => {
       clearTimeout(timer);
       if (unlistenProgress) unlistenProgress();
+      if (unlistenBzzhr) unlistenBzzhr();
     };
   }, [checkForUpdates]);
+
+  const startBzzhrUpload = useCallback(
+    async (path: string, note?: string, accountId?: string) => {
+      const uploadId = `bz-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const fname = path.split(/[\\/]/).pop() || "file";
+      setTab("share");
+      setBzzhrUploads((prev) => [
+        { upload_id: uploadId, filename: fname, uploaded: 0, total: 0, percent: 0, speed_bps: 0, status: "uploading" },
+        ...prev,
+      ]);
+      try {
+        const res = await api.uploadBzzhr(uploadId, path, note, accountId);
+        setBzzhrLinks((prev) => {
+          const next = [res, ...prev.filter((x) => x.file_id !== res.file_id)].slice(0, 100);
+          localStorage.setItem("raktakto.bzzhr.links", JSON.stringify(next));
+          return next;
+        });
+        navigator.clipboard.writeText(res.url).catch(() => {});
+        notify(`Uploaded to bzzhr & copied: ${res.url}`);
+      } catch (err) {
+        setBzzhrUploads((prev) => prev.filter((x) => x.upload_id !== uploadId));
+        notify(`${err}`);
+      }
+    },
+    [notify]
+  );
+
+  const removeBzzhrLink = useCallback((fileId: string) => {
+    setBzzhrLinks((prev) => {
+      const next = prev.filter((x) => x.file_id !== fileId);
+      localStorage.setItem("raktakto.bzzhr.links", JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     let unlistenDrop: (() => void) | null = null;
@@ -325,6 +389,7 @@ export function App() {
         connectedCount={connectedCount}
         pendingOffersCount={pendingOffers.length}
         activeTransfersCount={activeTransfersCount}
+        bzzhrActiveCount={bzzhrUploads.length}
         updateAvailable={!!updateInfo?.update_available}
         onOpenQr={() => setShowQrModal(true)}
         onCheckUpdate={() => checkForUpdates(true)}
@@ -392,6 +457,7 @@ export function App() {
               preparingUpload={preparingUpload}
               onPreparingChange={setPreparingUpload}
               onPreview={setPreviewItem}
+              onShareBzzhr={(path) => startBzzhrUpload(path)}
               onGoDevices={() => setTab("devices")}
               onOpenQr={() => setShowQrModal(true)}
               onNotify={notify}
@@ -404,6 +470,15 @@ export function App() {
               transfers={transfers}
               privateTexts={privateTexts}
               onGoDevices={() => setTab("devices")}
+              onNotify={notify}
+            />
+          )}
+          {tab === "share" && (
+            <ShareLinkView
+              links={bzzhrLinks}
+              activeUploads={bzzhrUploads}
+              onStartUpload={startBzzhrUpload}
+              onRemoveLink={removeBzzhrLink}
               onNotify={notify}
             />
           )}

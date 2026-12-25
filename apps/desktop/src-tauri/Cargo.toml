@@ -1,6 +1,6 @@
 [package]
 name = "raktakto-drop-desktop"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Raktakto Drop native desktop client (Windows, Linux, macOS)"
 
@@ -25,6 +25,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 futures-util = "0.3"
+bytes = "1.9"
 base64 = "0.22"
 mime_guess = "2.0"
 urlencoding = "2.1"

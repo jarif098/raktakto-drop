@@ -6,11 +6,12 @@ import {
   SlidersHorizontal,
   QrCode,
   RefreshCw,
+  CloudUpload,
 } from "lucide-react";
 import type { LocalNodeInfo } from "../lib/api";
 import { BrandMark } from "./Titlebar";
 
-export type NavTab = "universal" | "private" | "devices" | "history" | "settings";
+export type NavTab = "universal" | "private" | "share" | "devices" | "history" | "settings";
 
 interface SidebarProps {
   active: NavTab;
@@ -19,6 +20,7 @@ interface SidebarProps {
   connectedCount: number;
   pendingOffersCount: number;
   activeTransfersCount: number;
+  bzzhrActiveCount: number;
   updateAvailable: boolean;
   onOpenQr: () => void;
   onCheckUpdate: () => void;
@@ -31,6 +33,7 @@ export function Sidebar({
   connectedCount,
   pendingOffersCount,
   activeTransfersCount,
+  bzzhrActiveCount,
   updateAvailable,
   onOpenQr,
   onCheckUpdate,
@@ -49,6 +52,12 @@ export function Sidebar({
       icon: <Lock size={16} />,
       badge: pendingOffersCount > 0 ? pendingOffersCount : undefined,
       danger: true,
+    },
+    {
+      id: "share",
+      label: "Share Link (bzzhr)",
+      icon: <CloudUpload size={16} />,
+      badge: bzzhrActiveCount > 0 ? bzzhrActiveCount : undefined,
     },
     {
       id: "devices",

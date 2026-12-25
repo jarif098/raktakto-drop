@@ -3283,9 +3283,10 @@ dependencies = [
 
 [[package]]
 name = "raktakto-drop-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "mime_guess",
  "raktakto-core",

@@ -46,14 +46,20 @@ data class RaktaktoUiState(
     val updateDownloadBytes: Long = 0L,
     val updateTotalBytes: Long = 0L,
     val checkingUpdate: Boolean = false,
+    val bzzhrUpload: BzzhrActiveUpload? = null,
+    val bzzhrLinks: List<BzzhrLinkEntry> = emptyList(),
     val statusBanner: String? = null
 )
 
 class RaktaktoViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(
-        RaktaktoUiState(hasStorageAccess = NativeCore.hasAllFilesAccess(application))
+        RaktaktoUiState(
+            hasStorageAccess = NativeCore.hasAllFilesAccess(application),
+            bzzhrLinks = BzzhrUploader.loadLinks(application)
+        )
     )
     val state: StateFlow<RaktaktoUiState> = _state.asStateFlow()
+    private var bzzhrCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
         viewModelScope.launch {
@@ -290,6 +296,64 @@ class RaktaktoViewModel(application: Application) : AndroidViewModel(application
 
     fun clearBanner() {
         _state.update { it.copy(statusBanner = null) }
+    }
+
+    fun uploadFileToBzzhr(context: Context, path: String, note: String? = null) = viewModelScope.launch {
+        val file = File(path)
+        val uid = "bz-${System.currentTimeMillis()}"
+        bzzhrCancel = java.util.concurrent.atomic.AtomicBoolean(false)
+        _state.update {
+            it.copy(bzzhrUpload = BzzhrActiveUpload(uid, file.name, 0L, file.length(), 0L))
+        }
+        BzzhrUploader.uploadLocalFile(file, note, bzzhrCancel) { done, total, speed ->
+            _state.update {
+                it.copy(bzzhrUpload = BzzhrActiveUpload(uid, file.name, done, total, speed))
+            }
+        }.onSuccess { entry ->
+            val next = (listOf(entry) + _state.value.bzzhrLinks.filterNot { it.fileId == entry.fileId }).take(100)
+            BzzhrUploader.saveLinks(context, next)
+            _state.update { it.copy(bzzhrUpload = null, bzzhrLinks = next) }
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("bzzhr link", entry.url))
+            notify("bzzhr link copied: ${entry.url}")
+        }.onFailure { err ->
+            _state.update { it.copy(bzzhrUpload = null) }
+            notify(err.message ?: "bzzhr upload failed")
+        }
+    }
+
+    fun uploadUriToBzzhr(context: Context, uri: Uri, note: String? = null) = viewModelScope.launch {
+        val uid = "bz-${System.currentTimeMillis()}"
+        bzzhrCancel = java.util.concurrent.atomic.AtomicBoolean(false)
+        _state.update {
+            it.copy(bzzhrUpload = BzzhrActiveUpload(uid, "Preparing...", 0L, 0L, 0L))
+        }
+        BzzhrUploader.uploadUri(context, uri, note, bzzhrCancel) { name, done, total, speed ->
+            _state.update {
+                it.copy(bzzhrUpload = BzzhrActiveUpload(uid, name, done, total, speed))
+            }
+        }.onSuccess { entry ->
+            val next = (listOf(entry) + _state.value.bzzhrLinks.filterNot { it.fileId == entry.fileId }).take(100)
+            BzzhrUploader.saveLinks(context, next)
+            _state.update { it.copy(bzzhrUpload = null, bzzhrLinks = next) }
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("bzzhr link", entry.url))
+            notify("bzzhr link copied: ${entry.url}")
+        }.onFailure { err ->
+            _state.update { it.copy(bzzhrUpload = null) }
+            notify(err.message ?: "bzzhr upload failed")
+        }
+    }
+
+    fun cancelBzzhrUpload() {
+        bzzhrCancel.set(true)
+        _state.update { it.copy(bzzhrUpload = null) }
+    }
+
+    fun removeBzzhrLink(context: Context, fileId: String) {
+        val next = _state.value.bzzhrLinks.filterNot { it.fileId == fileId }
+        BzzhrUploader.saveLinks(context, next)
+        _state.update { it.copy(bzzhrLinks = next) }
     }
 
     fun dropUniversalText(text: String) = viewModelScope.launch {

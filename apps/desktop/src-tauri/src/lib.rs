@@ -5,10 +5,256 @@ use raktakto_core::{
     PairingRequestPrompt, PrivateOfferRequest, RaktaktoEngine, TransferProgress, UniversalDropItem,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{Emitter, Manager, State};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const BZZHR_UPLOAD_BASE: &str = "https://w.bzzhr.co";
+const BZZHR_PUBLIC_BASE: &str = "https://bzzhr.co";
+
+struct BzzhrCancelMap(Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>);
+
+#[derive(Debug, Clone, Serialize)]
+struct BzzhrUploadProgress {
+    upload_id: String,
+    filename: String,
+    uploaded: u64,
+    total: u64,
+    percent: f64,
+    speed_bps: u64,
+    status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct BzzhrUploadResult {
+    upload_id: String,
+    file_id: String,
+    url: String,
+    filename: String,
+    size: u64,
+    note: Option<String>,
+    created_at: i64,
+}
+
+fn parse_bzzhr_id(body: &str) -> Option<String> {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
+        if let Some(id) = val
+            .get("data")
+            .and_then(|d| d.get("id"))
+            .and_then(|v| v.as_str())
+        {
+            if !id.trim().is_empty() {
+                return Some(id.trim().to_string());
+            }
+        }
+        if let Some(id) = val.get("id").and_then(|v| v.as_str()) {
+            if !id.trim().is_empty() {
+                return Some(id.trim().to_string());
+            }
+        }
+    }
+    let trimmed = body.trim();
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        if let Some(last) = trimmed.rsplit('/').next() {
+            if !last.is_empty() {
+                return Some(last.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+async fn cmd_upload_bzzhr(
+    app: tauri::AppHandle,
+    cancels: State<'_, BzzhrCancelMap>,
+    upload_id: String,
+    path: String,
+    note: Option<String>,
+    account_id: Option<String>,
+) -> Result<BzzhrUploadResult, String> {
+    let file_path = PathBuf::from(&path);
+    let meta = tokio::fs::metadata(&file_path)
+        .await
+        .map_err(|e| format!("Cannot read file: {e}"))?;
+    if !meta.is_file() {
+        return Err("Only individual files can be uploaded to bzzhr (zip folders first).".to_string());
+    }
+    let total = meta.len();
+    let filename = file_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file.bin")
+        .to_string();
+
+    let encoded_name = urlencoding::encode(&filename);
+    let mut target_url = format!("{BZZHR_UPLOAD_BASE}/{encoded_name}");
+    let clean_note = note
+        .map(|n| n.trim().chars().take(500).collect::<String>())
+        .filter(|n| !n.is_empty());
+    if let Some(ref n) = clean_note {
+        let encoded_note = base64::engine::general_purpose::STANDARD.encode(n.as_bytes());
+        target_url.push_str(&format!("?note={}", urlencoding::encode(&encoded_note)));
+    }
+
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    cancels.0.lock().unwrap().insert(upload_id.clone(), cancel_tx);
+
+    let file = tokio::fs::File::open(&file_path)
+        .await
+        .map_err(|e| {
+            cancels.0.lock().unwrap().remove(&upload_id);
+            format!("Cannot open file: {e}")
+        })?;
+
+    let app_stream = app.clone();
+    let uid_stream = upload_id.clone();
+    let fname_stream = filename.clone();
+    let started = std::time::Instant::now();
+    let last_emit = std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1)));
+
+    let _ = app.emit(
+        "raktakto://bzzhr-progress",
+        BzzhrUploadProgress {
+            upload_id: upload_id.clone(),
+            filename: filename.clone(),
+            uploaded: 0,
+            total,
+            percent: 0.0,
+            speed_bps: 0,
+            status: "uploading".to_string(),
+        },
+    );
+
+    let stream = futures_util::stream::unfold(
+        (file, 0u64, cancel_rx, last_emit),
+        move |(mut f, mut sent, rx, emit_gate)| {
+            let app_c = app_stream.clone();
+            let uid_c = uid_stream.clone();
+            let fname_c = fname_stream.clone();
+            async move {
+                if *rx.borrow() {
+                    return Some((Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "Upload cancelled")), (f, sent, rx, emit_gate)));
+                }
+                let mut buf = vec![0u8; 256 * 1024];
+                match f.read(&mut buf).await {
+                    Ok(0) => None,
+                    Ok(n) => {
+                        buf.truncate(n);
+                        sent += n as u64;
+                        let should_emit = {
+                            let mut gate = emit_gate.lock().unwrap();
+                            if gate.elapsed().as_millis() >= 90 || (total > 0 && sent >= total) {
+                                *gate = std::time::Instant::now();
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if should_emit {
+                            let elapsed = started.elapsed().as_secs_f64().max(0.001);
+                            let speed_bps = (sent as f64 / elapsed) as u64;
+                            let percent = if total > 0 {
+                                (sent as f64 / total as f64) * 100.0
+                            } else {
+                                0.0
+                            };
+                            let _ = app_c.emit(
+                                "raktakto://bzzhr-progress",
+                                BzzhrUploadProgress {
+                                    upload_id: uid_c,
+                                    filename: fname_c,
+                                    uploaded: sent,
+                                    total,
+                                    percent,
+                                    speed_bps,
+                                    status: "uploading".to_string(),
+                                },
+                            );
+                        }
+                        Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::from(buf)), (f, sent, rx, emit_gate)))
+                    }
+                    Err(e) => Some((Err(e), (f, sent, rx, emit_gate))),
+                }
+            }
+        },
+    );
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!("raktakto-drop/{}", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| {
+            cancels.0.lock().unwrap().remove(&upload_id);
+            e.to_string()
+        })?;
+
+    let mut req = client
+        .put(&target_url)
+        .header("Content-Length", total.to_string())
+        .body(reqwest::Body::wrap_stream(stream));
+
+    if let Some(tok) = account_id.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        req = req.header("Authorization", format!("Bearer {tok}"));
+    }
+
+    let resp_res = req.send().await;
+    cancels.0.lock().unwrap().remove(&upload_id);
+
+    let resp = resp_res.map_err(|e| {
+        let msg = e.to_string();
+        if msg.to_lowercase().contains("cancel") || msg.to_lowercase().contains("interrupted") {
+            "Upload cancelled".to_string()
+        } else {
+            format!("bzzhr upload failed: {msg}")
+        }
+    })?;
+
+    let status_code = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status_code.is_success() {
+        return Err(format!("bzzhr returned HTTP {status_code}: {}", body.chars().take(240).collect::<String>()));
+    }
+
+    let file_id = parse_bzzhr_id(&body)
+        .ok_or_else(|| format!("Unexpected bzzhr response: {}", body.chars().take(240).collect::<String>()))?;
+    let public_url = format!("{BZZHR_PUBLIC_BASE}/{file_id}");
+
+    let _ = app.emit(
+        "raktakto://bzzhr-progress",
+        BzzhrUploadProgress {
+            upload_id: upload_id.clone(),
+            filename: filename.clone(),
+            uploaded: total,
+            total,
+            percent: 100.0,
+            speed_bps: 0,
+            status: "completed".to_string(),
+        },
+    );
+
+    Ok(BzzhrUploadResult {
+        upload_id,
+        file_id,
+        url: public_url,
+        filename,
+        size: total,
+        note: clean_note,
+        created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0),
+    })
+}
+
+#[tauri::command]
+fn cmd_cancel_bzzhr(cancels: State<'_, BzzhrCancelMap>, upload_id: String) {
+    if let Some(tx) = cancels.0.lock().unwrap().remove(&upload_id) {
+        let _ = tx.send(true);
+    }
+}
 
 const GITHUB_LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/jarif098/raktakto-drop/releases/latest";
@@ -561,6 +807,7 @@ pub fn run() {
             });
 
             app.manage(AppState { engine });
+            app.manage(BzzhrCancelMap(Mutex::new(HashMap::new())));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -602,6 +849,8 @@ pub fn run() {
             cmd_clear_history,
             cmd_check_update,
             cmd_install_update,
+            cmd_upload_bzzhr,
+            cmd_cancel_bzzhr,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Raktakto Drop");

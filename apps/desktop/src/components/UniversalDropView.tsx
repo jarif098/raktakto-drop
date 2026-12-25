@@ -28,6 +28,7 @@ import {
   AlertTriangle,
   QrCode,
   Radio,
+  CloudUpload,
 } from "lucide-react";
 import {
   api,
@@ -56,6 +57,7 @@ interface UniversalDropViewProps {
   preparingUpload: string | null;
   onPreparingChange: (label: string | null) => void;
   onPreview: (item: UniversalDropItem) => void;
+  onShareBzzhr: (path: string) => void;
   onGoDevices: () => void;
   onOpenQr: () => void;
   onNotify: (msg: string) => void;
@@ -230,6 +232,7 @@ export function UniversalDropView({
   preparingUpload,
   onPreparingChange,
   onPreview,
+  onShareBzzhr,
   onGoDevices,
   onOpenQr,
   onNotify,
@@ -977,6 +980,15 @@ export function UniversalDropView({
                               onClick={() => onPreview(item)}
                             >
                               <Eye size={13} />
+                            </button>
+                          )}
+                          {item.available_locally && item.local_path && item.file_count === 1 && (
+                            <button
+                              className="btn btn-xs btn-subtle btn-icon"
+                              title="Upload to bzzhr (share outside Wi-Fi LAN)"
+                              onClick={() => onShareBzzhr(item.local_path!)}
+                            >
+                              <CloudUpload size={13} />
                             </button>
                           )}
                           {!item.available_locally ? (

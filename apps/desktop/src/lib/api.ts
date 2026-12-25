@@ -168,6 +168,26 @@ export interface UpdateDownloadProgress {
   percent: number;
 }
 
+export interface BzzhrUploadProgress {
+  upload_id: string;
+  filename: string;
+  uploaded: number;
+  total: number;
+  percent: number;
+  speed_bps: number;
+  status: string;
+}
+
+export interface BzzhrUploadResult {
+  upload_id: string;
+  file_id: string;
+  url: string;
+  filename: string;
+  size: number;
+  note?: string | null;
+  created_at: number;
+}
+
 export type AppEvent =
   | { type: "node_ready"; payload: LocalNodeInfo }
   | { type: "device_updated"; payload: DeviceInfo }
@@ -261,6 +281,15 @@ export const api = {
   checkUpdate: () => invoke<UpdateCheckResult>("cmd_check_update"),
   installUpdate: (downloadUrl: string, assetName: string) =>
     invoke<void>("cmd_install_update", { downloadUrl, assetName }),
+  uploadBzzhr: (uploadId: string, path: string, note?: string, accountId?: string) =>
+    invoke<BzzhrUploadResult>("cmd_upload_bzzhr", {
+      uploadId,
+      path,
+      note: note || null,
+      accountId: accountId || null,
+    }),
+  cancelBzzhr: (uploadId: string) =>
+    invoke<void>("cmd_cancel_bzzhr", { uploadId }),
 
   pickFiles: async (): Promise<string[]> => {
     const res = await openDialog({ multiple: true, directory: false });
@@ -281,6 +310,8 @@ export const api = {
     listen<AppEvent>("raktakto://event", (e) => handler(e.payload)),
   onUpdateProgress: (handler: (p: UpdateDownloadProgress) => void): Promise<UnlistenFn> =>
     listen<UpdateDownloadProgress>("raktakto://update-progress", (e) => handler(e.payload)),
+  onBzzhrProgress: (handler: (p: BzzhrUploadProgress) => void): Promise<UnlistenFn> =>
+    listen<BzzhrUploadProgress>("raktakto://bzzhr-progress", (e) => handler(e.payload)),
   onOsFileDrop: (handler: (paths: string[]) => void): Promise<UnlistenFn> =>
     listen<{ paths: string[] }>("tauri://drag-drop", (e) => {
       if (e.payload?.paths?.length) handler(e.payload.paths);
