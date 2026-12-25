@@ -1,0 +1,385 @@
+package com.raktakto.drop.ui
+
+import android.app.Application
+import android.content.Context
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.raktakto.drop.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.io.FileOutputStream
+
+data class RaktaktoUiState(
+    val localInfo: LocalNodeInfo? = null,
+    val devices: List<DeviceInfo> = emptyList(),
+    val feed: List<UniversalDropItem> = emptyList(),
+    val transfers: List<TransferProgress> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
+    val pendingOffers: List<PrivateOfferRequest> = emptyList(),
+    val pendingPairs: List<PairingRequestPrompt> = emptyList(),
+    val privateTexts: List<PrivateTextMsg> = emptyList(),
+    val settings: AppSettings? = null,
+    val hasStorageAccess: Boolean = false,
+    val statusBanner: String? = null
+)
+
+class RaktaktoViewModel(application: Application) : AndroidViewModel(application) {
+    private val _state = MutableStateFlow(
+        RaktaktoUiState(hasStorageAccess = NativeCore.hasAllFilesAccess(application))
+    )
+    val state: StateFlow<RaktaktoUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            NativeCore.ensureStarted(getApplication()).onSuccess { info ->
+                _state.update {
+                    it.copy(
+                        localInfo = info,
+                        hasStorageAccess = NativeCore.hasAllFilesAccess(getApplication())
+                    )
+                }
+                refreshAll()
+            }.onFailure { err ->
+                notify("Engine start failed: ${err.message}")
+            }
+        }
+        viewModelScope.launch {
+            NativeCore.events.collect { raw ->
+                handleNativeEvent(raw)
+            }
+        }
+    }
+
+    fun syncStorageAccess(context: Context) {
+        val granted = NativeCore.hasAllFilesAccess(context)
+        val wasGranted = _state.value.hasStorageAccess
+        _state.update { it.copy(hasStorageAccess = granted) }
+        if (granted) {
+            viewModelScope.launch {
+                NativeCore.syncPublicDownloadDirIfPermitted(context)
+                val cfg = NativeCore.getSettings().getOrNull()
+                if (cfg != null) {
+                    _state.update { it.copy(settings = cfg) }
+                }
+                if (!wasGranted) {
+                    notify("Saving to ${NativeCore.publicDownloadDir().absolutePath}")
+                }
+            }
+        }
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            val info = NativeCore.localInfo().getOrNull()
+            val devs = NativeCore.listDevices().getOrDefault(emptyList())
+            val feed = NativeCore.listUniversalFeed().getOrDefault(emptyList())
+            val txs = NativeCore.listActiveTransfers().getOrDefault(emptyList())
+            val hist = NativeCore.listHistory().getOrDefault(emptyList())
+            val offers = NativeCore.listPendingPrivateOffers().getOrDefault(emptyList())
+            val pairs = NativeCore.listPendingPairRequests().getOrDefault(emptyList())
+            val cfg = NativeCore.getSettings().getOrNull()
+            _state.update {
+                it.copy(
+                    localInfo = info ?: it.localInfo,
+                    devices = devs,
+                    feed = feed,
+                    transfers = txs,
+                    history = hist,
+                    pendingOffers = offers,
+                    pendingPairs = pairs,
+                    settings = cfg ?: it.settings
+                )
+            }
+        }
+    }
+
+    private fun handleNativeEvent(rawJson: String) {
+        try {
+            val obj = NativeCore.json.parseToJsonElement(rawJson).jsonObject
+            val type = obj["type"]?.jsonPrimitive?.content ?: return
+            val payload = obj["payload"] ?: return
+            when (type) {
+                "node_ready" -> {
+                    val info = NativeCore.json.decodeFromJsonElement<LocalNodeInfo>(payload)
+                    _state.update { it.copy(localInfo = info) }
+                }
+                "device_updated" -> {
+                    val dev = NativeCore.json.decodeFromJsonElement<DeviceInfo>(payload)
+                    _state.update { s ->
+                        val next = s.devices.toMutableList()
+                        val idx = next.indexOfFirst { it.deviceId == dev.deviceId }
+                        if (idx >= 0) next[idx] = dev else next.add(0, dev)
+                        s.copy(devices = next)
+                    }
+                }
+                "device_removed" -> {
+                    val id = payload.jsonObject["device_id"]?.jsonPrimitive?.content ?: return
+                    _state.update { s -> s.copy(devices = s.devices.filterNot { it.deviceId == id }) }
+                }
+                "universal_item_added" -> {
+                    val item = NativeCore.json.decodeFromJsonElement<UniversalDropItem>(payload)
+                    _state.update { s ->
+                        if (s.feed.any { it.id == item.id }) s else s.copy(feed = listOf(item) + s.feed)
+                    }
+                }
+                "universal_item_updated" -> {
+                    val item = NativeCore.json.decodeFromJsonElement<UniversalDropItem>(payload)
+                    _state.update { s ->
+                        s.copy(feed = s.feed.map { if (it.id == item.id) item else it })
+                    }
+                }
+                "universal_item_removed" -> {
+                    val id = payload.jsonObject["item_id"]?.jsonPrimitive?.content ?: return
+                    _state.update { s -> s.copy(feed = s.feed.filterNot { it.id == id }) }
+                }
+                "universal_feed_synced" -> {
+                    viewModelScope.launch {
+                        val feed = NativeCore.listUniversalFeed().getOrDefault(emptyList())
+                        _state.update { it.copy(feed = feed) }
+                    }
+                }
+                "transfer_updated" -> {
+                    val tx = NativeCore.json.decodeFromJsonElement<TransferProgress>(payload)
+                    _state.update { s ->
+                        val next = s.transfers.toMutableList()
+                        val idx = next.indexOfFirst { it.transferId == tx.transferId }
+                        if (idx >= 0) next[idx] = tx else next.add(0, tx)
+                        s.copy(
+                            transfers = next,
+                            pendingOffers = s.pendingOffers.filterNot { it.transferId == tx.transferId }
+                        )
+                    }
+                    if (tx.status == "completed" && tx.direction == "receive" && !tx.localPath.isNullOrBlank()) {
+                        try {
+                            MediaScannerConnection.scanFile(
+                                getApplication(),
+                                arrayOf(tx.localPath),
+                                null,
+                                null
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    if (tx.status in listOf("completed", "failed", "cancelled", "declined")) {
+                        viewModelScope.launch {
+                            val hist = NativeCore.listHistory().getOrDefault(emptyList())
+                            _state.update { it.copy(history = hist) }
+                        }
+                    }
+                }
+                "private_offer_received" -> {
+                    val offer = NativeCore.json.decodeFromJsonElement<PrivateOfferRequest>(payload)
+                    _state.update { s ->
+                        if (s.pendingOffers.any { it.transferId == offer.transferId }) s
+                        else s.copy(pendingOffers = listOf(offer) + s.pendingOffers)
+                    }
+                }
+                "private_text_received" -> {
+                    val msg = NativeCore.json.decodeFromJsonElement<PrivateTextMsg>(payload)
+                    _state.update { s ->
+                        s.copy(
+                            privateTexts = listOf(msg) + s.privateTexts,
+                            pendingOffers = s.pendingOffers.filterNot { it.transferId == msg.transferId }
+                        )
+                    }
+                    notify("Private message from ${msg.senderName}")
+                    viewModelScope.launch {
+                        val hist = NativeCore.listHistory().getOrDefault(emptyList())
+                        _state.update { it.copy(history = hist) }
+                    }
+                }
+                "pairing_requested" -> {
+                    val req = NativeCore.json.decodeFromJsonElement<PairingRequestPrompt>(payload)
+                    _state.update { s -> s.copy(pendingPairs = s.pendingPairs + req) }
+                }
+                "pairing_completed" -> {
+                    val name = payload.jsonObject["device_name"]?.jsonPrimitive?.content ?: "Device"
+                    notify("Paired with $name")
+                }
+                "settings_updated" -> {
+                    val cfg = NativeCore.json.decodeFromJsonElement<AppSettings>(payload)
+                    _state.update { it.copy(settings = cfg) }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun notify(msg: String) {
+        _state.update { it.copy(statusBanner = msg) }
+    }
+
+    fun clearBanner() {
+        _state.update { it.copy(statusBanner = null) }
+    }
+
+    fun dropUniversalText(text: String) = viewModelScope.launch {
+        NativeCore.dropUniversalText(text)
+            .onSuccess {
+                if (_state.value.devices.none { it.status == "connected" }) {
+                    notify("Dropped locally — waiting for other devices on Wi-Fi")
+                }
+            }
+            .onFailure { notify(it.message ?: "Drop failed") }
+    }
+
+    fun dropUniversalUris(context: Context, uris: List<Uri>) = viewModelScope.launch {
+        val paths = stageUris(context, uris)
+        if (paths.isNotEmpty()) {
+            NativeCore.dropUniversalPaths(paths)
+                .onSuccess {
+                    if (_state.value.devices.none { d -> d.status == "connected" }) {
+                        notify("Dropped locally — waiting for other devices on Wi-Fi")
+                    } else {
+                        notify("Dropped ${it.title} everywhere")
+                    }
+                }
+                .onFailure { notify(it.message ?: "Drop failed") }
+        }
+    }
+
+    fun downloadUniversalItem(itemId: String) = viewModelScope.launch {
+        NativeCore.downloadUniversalItem(itemId)
+            .onSuccess { notify("Saved ${it.title}") }
+            .onFailure { notify("Download failed: ${it.message}") }
+    }
+
+    fun deleteUniversalItem(itemId: String) = viewModelScope.launch {
+        NativeCore.deleteUniversalItem(itemId)
+    }
+
+    fun sendPrivateText(peerIds: List<String>, text: String) = viewModelScope.launch {
+        NativeCore.sendPrivateText(peerIds, text)
+            .onSuccess { notify("Sent privately to ${peerIds.size} device(s)") }
+            .onFailure { notify("Send failed: ${it.message}") }
+    }
+
+    fun sendPrivateUris(context: Context, peerIds: List<String>, uris: List<Uri>) = viewModelScope.launch {
+        val paths = stageUris(context, uris)
+        if (paths.isNotEmpty()) {
+            NativeCore.sendPrivatePaths(peerIds, paths)
+                .onFailure { notify("Private send failed: ${it.message}") }
+        }
+    }
+
+    fun respondPrivateOffer(transferId: String, accept: Boolean) = viewModelScope.launch {
+        NativeCore.respondPrivateOffer(transferId, accept)
+        _state.update { s -> s.copy(pendingOffers = s.pendingOffers.filterNot { it.transferId == transferId }) }
+    }
+
+    fun cancelTransfer(transferId: String) = viewModelScope.launch {
+        NativeCore.cancelTransfer(transferId)
+    }
+
+    fun retryPrivateTransfer(transferId: String) = viewModelScope.launch {
+        NativeCore.retryPrivateTransfer(transferId)
+    }
+
+    fun pairQr(uri: String) = viewModelScope.launch {
+        notify("Connecting via QR...")
+        NativeCore.pairQr(uri)
+            .onSuccess {
+                refreshAll()
+                notify("Paired with ${it.name}")
+            }
+            .onFailure { notify("QR pairing failed: ${it.message}") }
+    }
+
+    fun pairManual(address: String, pin: String?) = viewModelScope.launch {
+        notify("Connecting to $address...")
+        NativeCore.pairManual(address, pin)
+            .onSuccess {
+                refreshAll()
+                notify("Connected to ${it.name}")
+            }
+            .onFailure { notify("Pair failed: ${it.message}") }
+    }
+
+    fun pairDevice(deviceId: String) = viewModelScope.launch {
+        notify("Sending pair request...")
+        NativeCore.pairDevice(deviceId)
+            .onSuccess {
+                refreshAll()
+                notify("Paired with ${it.name}")
+            }
+            .onFailure { notify("Pair failed: ${it.message}") }
+    }
+
+    fun respondPair(requestId: String, accept: Boolean) = viewModelScope.launch {
+        NativeCore.respondPair(requestId, accept)
+        _state.update { s -> s.copy(pendingPairs = s.pendingPairs.filterNot { it.requestId == requestId }) }
+        if (accept) {
+            kotlinx.coroutines.delay(350)
+            refreshAll()
+        }
+    }
+
+    fun revokeDevice(deviceId: String) = viewModelScope.launch {
+        NativeCore.revokeDevice(deviceId)
+        refreshAll()
+    }
+
+    fun rotatePin() = viewModelScope.launch {
+        NativeCore.rotatePin().onSuccess { info ->
+            _state.update { it.copy(localInfo = info) }
+            notify("Rotated pairing PIN")
+        }
+    }
+
+    fun updateSettings(settings: AppSettings) = viewModelScope.launch {
+        NativeCore.updateSettings(settings)
+            .onSuccess { s ->
+                _state.update { it.copy(settings = s) }
+                notify("Settings saved")
+            }
+            .onFailure { notify(it.message ?: "Save failed") }
+    }
+
+    fun clearHistory() = viewModelScope.launch {
+        NativeCore.clearHistory()
+        _state.update { it.copy(history = emptyList()) }
+    }
+
+    fun clearUniversalFeed() = viewModelScope.launch {
+        NativeCore.clearUniversalFeed()
+        _state.update { it.copy(feed = emptyList()) }
+    }
+
+    private suspend fun stageUris(context: Context, uris: List<Uri>): List<String> =
+        withContext(Dispatchers.IO) {
+            val out = mutableListOf<String>()
+            val stageDir = File(context.cacheDir, "picked_drop").apply { mkdirs() }
+            for (uri in uris) {
+                val name = context.contentResolver
+                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    ?: "file_${System.currentTimeMillis()}"
+                val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val dest = File(stageDir, safe)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(dest).use { output ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                        }
+                    }
+                    out.add(dest.absolutePath)
+                }
+            }
+            out
+        }
+}

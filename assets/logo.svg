@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#17171A"/>
+      <stop offset="55%" stop-color="#0C0C0E"/>
+      <stop offset="100%" stop-color="#060607"/>
+    </linearGradient>
+    <linearGradient id="crimsonTop" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#E5262E"/>
+      <stop offset="55%" stop-color="#C91922"/>
+      <stop offset="100%" stop-color="#9A1118"/>
+    </linearGradient>
+    <linearGradient id="crimsonBot" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#D41E26"/>
+      <stop offset="60%" stop-color="#AF141C"/>
+      <stop offset="100%" stop-color="#870E14"/>
+    </linearGradient>
+    <clipPath id="dropShape">
+      <path d="M256 88 C256 88 152 214 152 296 C152 353.44 198.56 400 256 400 C313.44 400 360 353.44 360 296 C360 214 256 88 256 88 Z"/>
+    </clipPath>
+  </defs>
+  <!-- Full-bleed matte carbon base -->
+  <rect width="512" height="512" fill="url(#bgGrad)"/>
+  <!-- Sculptural bisected blood-crimson drop (matching flagship anodized logo) -->
+  <g clip-path="url(#dropShape)">
+    <!-- Upper-left half above diagonal transfer slash -->
+    <polygon points="120,70 390,70 390,152 120,398" fill="url(#crimsonTop)"/>
+    <!-- Lower-right half below diagonal transfer slash -->
+    <polygon points="120,424 390,178 390,430 120,430" fill="url(#crimsonBot)"/>
+  </g>
+</svg>

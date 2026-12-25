@@ -1,0 +1,22 @@
+[package]
+name = "raktakto-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cross-platform C-ABI (iOS/macOS) and JNI (Android) FFI bindings over raktakto-core"
+
+[lib]
+name = "raktakto_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+raktakto-core = { path = "../raktakto-core" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+android_logger = "0.14"
+log = "0.4"

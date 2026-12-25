@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Raktakto Drop",
+  "version": "0.1.0",
+  "identifier": "com.raktakto.drop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Raktakto Drop",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 860,
+        "minHeight": 580,
+        "resizable": true,
+        "decorations": false,
+        "backgroundColor": "#060606",
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost https://ipc.localhost raktakto: http://raktakto.localhost https://raktakto.localhost; img-src 'self' data: blob: raktakto: http://raktakto.localhost https://raktakto.localhost; media-src 'self' blob: raktakto: http://raktakto.localhost https://raktakto.localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost raktakto: http://raktakto.localhost; frame-src 'self' raktakto: http://raktakto.localhost https://raktakto.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Raktakto",
+    "shortDescription": "Ultra-fast local network Universal & Private Drop app",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  }
+}

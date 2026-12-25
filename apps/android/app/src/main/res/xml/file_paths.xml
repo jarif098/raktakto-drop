@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="raktakto_drop_root" path="Raktakto Drop/" />
+    <external-path name="external_root" path="." />
+    <external-path name="downloads" path="Download/Raktakto Drop/" />
+    <external-files-path name="ext_files" path="." />
+    <files-path name="internal_files" path="." />
+    <cache-path name="cache" path="." />
+</paths>

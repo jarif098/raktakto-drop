@@ -1,0 +1,42 @@
+# Rust build outputs
+/target/
+**/*.rs.bk
+
+# Desktop frontend build & dependencies
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+
+# Android build outputs, local SDK config, and compiled native libs
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+apps/android/app/src/main/jniLibs/**/*.so
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# iOS / Xcode build outputs
+apps/ios/build/
+apps/ios/DerivedData/
+apps/ios/*.xcframework/
+apps/ios/*.xcodeproj/
+
+# Packaged installers & binaries (distributed via GitHub Releases)
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.rpm
+
+# Runtime data & OS junk
+*.db
+*.db-wal
+*.db-shm
+*.raktakto.part
+.DS_Store
+Thumbs.db
+.env

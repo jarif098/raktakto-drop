@@ -1,0 +1,4 @@
+module RaktaktoFFI {
+    header "raktakto_ffi.h"
+    export *
+}

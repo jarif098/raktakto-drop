@@ -1,0 +1,407 @@
+import { useCallback, useEffect, useState } from "react";
+import { Upload, X, Copy, Check } from "lucide-react";
+import {
+  api,
+  type AppEvent,
+  type AppSettings,
+  type DeviceInfo,
+  type HistoryEntry,
+  type LocalNodeInfo,
+  type PairingRequestPrompt,
+  type PrivateOfferRequest,
+  type TransferProgress,
+  type UniversalDropItem,
+} from "./lib/api";
+import { Titlebar } from "./components/Titlebar";
+import { Sidebar, type NavTab } from "./components/Sidebar";
+import { UniversalDropView } from "./components/UniversalDropView";
+import { PrivateDropView, type PrivateTextMessage } from "./components/PrivateDropView";
+import { DevicesView } from "./components/DevicesView";
+import { HistoryView } from "./components/HistoryView";
+import { SettingsView } from "./components/SettingsView";
+import { PreviewModal } from "./components/PreviewModal";
+import { PairingPromptModal } from "./components/PairingPromptModal";
+import { formatBytes } from "./lib/format";
+
+export function App() {
+  const [tab, setTab] = useState<NavTab>("universal");
+  const [localInfo, setLocalInfo] = useState<LocalNodeInfo | null>(null);
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
+  const [feed, setFeed] = useState<UniversalDropItem[]>([]);
+  const [transfers, setTransfers] = useState<TransferProgress[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [pendingOffers, setPendingOffers] = useState<PrivateOfferRequest[]>([]);
+  const [pendingPairs, setPendingPairs] = useState<PairingRequestPrompt[]>([]);
+  const [privateTexts, setPrivateTexts] = useState<PrivateTextMessage[]>([]);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [previewItem, setPreviewItem] = useState<UniversalDropItem | null>(null);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [copiedUri, setCopiedUri] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [toasts, setToasts] = useState<{ id: number; msg: string }[]>([]);
+
+  const notify = useCallback((msg: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-3), { id, msg }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      setHistory(await api.listHistory(null));
+    } catch {
+      // ignore during startup
+    }
+  }, []);
+
+  useEffect(() => {
+    Promise.all([
+      api.getLocalInfo(),
+      api.listDevices(),
+      api.listUniversalFeed(),
+      api.listActiveTransfers(),
+      api.listPendingOffers(),
+      api.listPendingPairs(),
+      api.getSettings(),
+      api.listHistory(null),
+    ])
+      .then(([info, devs, items, txs, offers, pairs, cfg, hist]) => {
+        setLocalInfo(info);
+        setDevices(devs);
+        setFeed(items);
+        setTransfers(txs);
+        setPendingOffers(offers);
+        setPendingPairs(pairs);
+        setSettings(cfg);
+        setHistory(hist);
+      })
+      .catch((err) => notify(`Startup error: ${err}`));
+  }, [notify]);
+
+  useEffect(() => {
+    let unlistenCore: (() => void) | null = null;
+    api
+      .onCoreEvent((ev: AppEvent) => {
+        switch (ev.type) {
+          case "node_ready":
+            setLocalInfo(ev.payload);
+            break;
+          case "device_updated":
+            setDevices((prev) => {
+              const idx = prev.findIndex((d) => d.device_id === ev.payload.device_id);
+              if (idx >= 0) {
+                const next = [...prev];
+                next[idx] = ev.payload;
+                return next;
+              }
+              return [ev.payload, ...prev];
+            });
+            break;
+          case "device_removed":
+            setDevices((prev) => prev.filter((d) => d.device_id !== ev.payload.device_id));
+            break;
+          case "universal_item_added":
+            setFeed((prev) =>
+              prev.some((i) => i.id === ev.payload.id) ? prev : [ev.payload, ...prev]
+            );
+            break;
+          case "universal_item_updated":
+            setFeed((prev) =>
+              prev.map((i) => (i.id === ev.payload.id ? ev.payload : i))
+            );
+            setPreviewItem((cur) => (cur && cur.id === ev.payload.id ? ev.payload : cur));
+            break;
+          case "universal_item_removed":
+            setFeed((prev) => prev.filter((i) => i.id !== ev.payload.item_id));
+            break;
+          case "universal_feed_synced":
+            api.listUniversalFeed().then(setFeed).catch(() => {});
+            break;
+          case "transfer_updated":
+            setTransfers((prev) => {
+              const idx = prev.findIndex((t) => t.transfer_id === ev.payload.transfer_id);
+              if (idx >= 0) {
+                const next = [...prev];
+                next[idx] = ev.payload;
+                return next;
+              }
+              return [ev.payload, ...prev];
+            });
+            if (
+              ev.payload.status === "completed" ||
+              ev.payload.status === "failed" ||
+              ev.payload.status === "cancelled" ||
+              ev.payload.status === "declined"
+            ) {
+              setPendingOffers((prev) =>
+                prev.filter((o) => o.transfer_id !== ev.payload.transfer_id)
+              );
+              refreshHistory();
+            }
+            break;
+          case "private_offer_received":
+            setPendingOffers((prev) =>
+              prev.some((o) => o.transfer_id === ev.payload.transfer_id)
+                ? prev
+                : [ev.payload, ...prev]
+            );
+            break;
+          case "private_text_received":
+            setPrivateTexts((prev) => [ev.payload, ...prev]);
+            setPendingOffers((prev) =>
+              prev.filter((o) => o.transfer_id !== ev.payload.transfer_id)
+            );
+            notify(`Private message from ${ev.payload.sender_name}`);
+            refreshHistory();
+            break;
+          case "pairing_requested":
+            setPendingPairs((prev) => [...prev, ev.payload]);
+            break;
+          case "pairing_completed":
+            notify(
+              ev.payload.accepted
+                ? `Paired with ${ev.payload.device_name}`
+                : `Pairing declined`
+            );
+            break;
+          case "settings_updated":
+            setSettings(ev.payload);
+            break;
+          case "error":
+            notify(ev.payload.message);
+            break;
+        }
+      })
+      .then((fn) => {
+        unlistenCore = fn;
+      });
+    return () => {
+      if (unlistenCore) unlistenCore();
+    };
+  }, [notify, refreshHistory]);
+
+  useEffect(() => {
+    let unlistenDrop: (() => void) | null = null;
+    let unlistenHover: (() => void)[] = [];
+    api
+      .onOsFileDrop((paths) => {
+        setIsDragOver(false);
+        setTab("universal");
+        api.dropUniversalPaths(paths).catch((e) => notify(`Drop failed: ${e}`));
+      })
+      .then((fn) => {
+        unlistenDrop = fn;
+      });
+    api.onOsDragEnter(setIsDragOver).then((fns) => {
+      unlistenHover = fns;
+    });
+    return () => {
+      if (unlistenDrop) unlistenDrop();
+      unlistenHover.forEach((f) => f());
+    };
+  }, [notify]);
+
+  useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (!e.clipboardData) return;
+      for (const item of Array.from(e.clipboardData.items)) {
+        if (item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            const buf = new Uint8Array(await blob.arrayBuffer());
+            let binary = "";
+            for (let i = 0; i < buf.length; i++) binary += String.fromCharCode(buf[i]);
+            const ext = item.type.split("/")[1] || "png";
+            api
+              .dropUniversalBytes(`clipboard-${Date.now()}.${ext}`, btoa(binary))
+              .then(() => notify("Dropped pasted image"))
+              .catch((err) => notify(`Paste failed: ${err}`));
+            return;
+          }
+        }
+      }
+      const text = e.clipboardData.getData("text/plain");
+      if (text && text.trim()) {
+        e.preventDefault();
+        api
+          .dropUniversalText(text)
+          .then(() => notify("Dropped pasted text"))
+          .catch((err) => notify(`Paste failed: ${err}`));
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [notify]);
+
+  // Universal Drop syncs automatically across ALL connected LAN peers (no pairing required).
+  const connectedCount = devices.filter((d) => d.status === "connected").length;
+  const activeTransfersCount = transfers.filter(
+    (t) => t.status === "transferring" || t.status === "pending_approval"
+  ).length;
+
+  return (
+    <div className="window-frame">
+      <Titlebar localInfo={localInfo} connectedCount={connectedCount} />
+
+      <div className="app-body">
+        <Sidebar
+          active={tab}
+          onSelect={setTab}
+          localInfo={localInfo}
+          connectedCount={connectedCount}
+          pendingOffersCount={pendingOffers.length}
+          activeTransfersCount={activeTransfersCount}
+          onOpenQr={() => setShowQrModal(true)}
+        />
+
+        <main className="workspace">
+          {tab === "universal" && (
+            <UniversalDropView
+              items={feed}
+              transfers={transfers}
+              connectedCount={connectedCount}
+              isDragOver={isDragOver}
+              onPreview={setPreviewItem}
+              onGoDevices={() => setTab("devices")}
+              onNotify={notify}
+            />
+          )}
+          {tab === "private" && (
+            <PrivateDropView
+              devices={devices}
+              pendingOffers={pendingOffers}
+              transfers={transfers}
+              privateTexts={privateTexts}
+              onGoDevices={() => setTab("devices")}
+              onNotify={notify}
+            />
+          )}
+          {tab === "devices" && (
+            <DevicesView
+              localInfo={localInfo}
+              devices={devices}
+              onRefreshLocal={setLocalInfo}
+              onNotify={notify}
+            />
+          )}
+          {tab === "history" && (
+            <HistoryView entries={history} onRefresh={refreshHistory} onNotify={notify} />
+          )}
+          {tab === "settings" && (
+            <SettingsView
+              settings={settings}
+              localInfo={localInfo}
+              onSettingsSaved={setSettings}
+              onLocalRefreshed={setLocalInfo}
+              onNotify={notify}
+            />
+          )}
+        </main>
+      </div>
+
+      {isDragOver && (
+        <div className="drag-overlay">
+          <div className="drag-reticle">
+            <Upload size={26} color="#ef2d36" />
+            <div style={{ fontSize: 18, fontWeight: 700 }}>Release to drop everywhere</div>
+            <div style={{ fontSize: 12.5, color: "var(--ink-2)" }}>
+              Files stream on demand when downloaded by other devices.
+            </div>
+          </div>
+        </div>
+      )}
+
+      <PreviewModal item={previewItem} onClose={() => setPreviewItem(null)} onNotify={notify} />
+
+      <PairingPromptModal
+        prompt={pendingPairs[0] ?? null}
+        onResolved={(rid) => setPendingPairs((prev) => prev.filter((p) => p.request_id !== rid))}
+      />
+
+      {showQrModal && localInfo && (
+        <div className="modal-backdrop" onClick={() => setShowQrModal(false)}>
+          <div className="modal-box" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ fontWeight: 700, fontSize: 13 }}>Pair with {localInfo.name}</div>
+              <button className="btn btn-subtle btn-icon" onClick={() => setShowQrModal(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: "var(--r-md)",
+                  border: "1px solid var(--line-default)",
+                  background: "#FFFFFF",
+                }}
+                dangerouslySetInnerHTML={{ __html: localInfo.qr_svg }}
+              />
+              <div style={{ textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 12, color: "var(--ink-2)" }}>
+                  {localInfo.local_ips[0]}:{localInfo.port}
+                </div>
+                <div className="mono" style={{ fontSize: 22, fontWeight: 800, letterSpacing: "0.18em", marginTop: 3 }}>
+                  {localInfo.pairing_pin}
+                </div>
+              </div>
+              <button
+                className="btn"
+                style={{ width: "100%" }}
+                onClick={() => {
+                  navigator.clipboard.writeText(localInfo.pairing_uri);
+                  setCopiedUri(true);
+                  setTimeout(() => setCopiedUri(false), 1400);
+                }}
+              >
+                {copiedUri ? <Check size={13} /> : <Copy size={13} />}
+                {copiedUri ? "Copied" : "Copy Pairing URI"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="toast-stack">
+        {tab !== "private" &&
+          pendingOffers.slice(0, 2).map((offer) => (
+            <div key={offer.transfer_id} className="toast">
+              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 3 }}>
+                Private Drop from {offer.sender_name}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--ink-2)", marginBottom: 9 }}>
+                {offer.title} ({formatBytes(offer.total_size)})
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  className="btn btn-xs btn-red"
+                  onClick={() => {
+                    api.respondPrivateOffer(offer.transfer_id, true);
+                    setTab("private");
+                  }}
+                >
+                  Accept
+                </button>
+                <button
+                  className="btn btn-xs"
+                  onClick={() => api.respondPrivateOffer(offer.transfer_id, false)}
+                >
+                  Decline
+                </button>
+              </div>
+            </div>
+          ))}
+        {toasts.map((t) => (
+          <div key={t.id} className="toast">
+            <div style={{ fontSize: 12.5 }}>{t.msg}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

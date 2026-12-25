@@ -1,0 +1,426 @@
+use base64::Engine;
+use raktakto_core::{
+    AppSettings, DeviceInfo, DropChannel, EngineConfig, HistoryEntry, LocalNodeInfo,
+    PairingRequestPrompt, PrivateOfferRequest, RaktaktoEngine, TransferProgress, UniversalDropItem,
+};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use tauri::{Emitter, Manager, State};
+
+struct AppState {
+    engine: RaktaktoEngine,
+}
+
+fn map_err(e: raktakto_core::RaktaktoError) -> String {
+    e.to_string()
+}
+
+#[tauri::command]
+fn cmd_local_info(state: State<'_, AppState>) -> LocalNodeInfo {
+    state.engine.local_info()
+}
+
+#[tauri::command]
+fn cmd_rotate_pin(state: State<'_, AppState>) -> LocalNodeInfo {
+    state.engine.rotate_pairing_pin()
+}
+
+#[tauri::command]
+fn cmd_list_devices(state: State<'_, AppState>) -> Vec<DeviceInfo> {
+    state.engine.list_devices()
+}
+
+#[tauri::command]
+fn cmd_list_universal_feed(state: State<'_, AppState>) -> Result<Vec<UniversalDropItem>, String> {
+    state.engine.list_universal_feed(300).map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_list_history(
+    state: State<'_, AppState>,
+    channel: Option<DropChannel>,
+) -> Result<Vec<HistoryEntry>, String> {
+    state.engine.list_history(channel, 300).map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_list_active_transfers(state: State<'_, AppState>) -> Vec<TransferProgress> {
+    state.engine.list_active_transfers()
+}
+
+#[tauri::command]
+fn cmd_list_pending_offers(state: State<'_, AppState>) -> Vec<PrivateOfferRequest> {
+    state.engine.list_pending_private_offers()
+}
+
+#[tauri::command]
+fn cmd_list_pending_pairs(state: State<'_, AppState>) -> Vec<PairingRequestPrompt> {
+    state.engine.list_pending_pair_requests()
+}
+
+#[tauri::command]
+fn cmd_get_settings(state: State<'_, AppState>) -> AppSettings {
+    state.engine.get_settings()
+}
+
+#[tauri::command]
+async fn cmd_update_settings(
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    state.engine.update_settings(settings).await.map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_pair_qr(state: State<'_, AppState>, uri: String) -> Result<DeviceInfo, String> {
+    state.engine.pair_via_qr_uri(&uri).await.map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_pair_manual(
+    state: State<'_, AppState>,
+    address: String,
+    pin: Option<String>,
+) -> Result<DeviceInfo, String> {
+    state
+        .engine
+        .pair_manual(&address, pin)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_pair_device(
+    state: State<'_, AppState>,
+    device_id: String,
+    pin: Option<String>,
+) -> Result<DeviceInfo, String> {
+    state
+        .engine
+        .pair_discovered_device(&device_id, pin)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_respond_pair(
+    state: State<'_, AppState>,
+    request_id: String,
+    accept: bool,
+) -> Result<(), String> {
+    state
+        .engine
+        .respond_pairing_request(&request_id, accept)
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_revoke_device(state: State<'_, AppState>, device_id: String) -> Result<(), String> {
+    state.engine.revoke_device(&device_id).await.map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_drop_universal_text(
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<UniversalDropItem, String> {
+    state.engine.drop_universal_text(text).await.map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_drop_universal_paths(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<UniversalDropItem, String> {
+    let pbufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    state
+        .engine
+        .drop_universal_paths(pbufs)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_drop_universal_bytes(
+    state: State<'_, AppState>,
+    filename: String,
+    bytes_base64: String,
+) -> Result<UniversalDropItem, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(bytes_base64)
+        .map_err(|e| format!("base64 decode error: {e}"))?;
+    state
+        .engine
+        .drop_universal_bytes(filename, bytes)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_delete_universal_item(
+    state: State<'_, AppState>,
+    item_id: String,
+) -> Result<(), String> {
+    state
+        .engine
+        .delete_universal_item(&item_id)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_download_universal_item(
+    state: State<'_, AppState>,
+    item_id: String,
+    dest_dir: Option<String>,
+) -> Result<TransferProgress, String> {
+    state
+        .engine
+        .download_universal_item(&item_id, dest_dir.map(PathBuf::from))
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_send_private_paths(
+    state: State<'_, AppState>,
+    peer_ids: Vec<String>,
+    paths: Vec<String>,
+) -> Result<Vec<TransferProgress>, String> {
+    let pbufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    state
+        .engine
+        .send_private_paths(peer_ids, pbufs)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_send_private_text(
+    state: State<'_, AppState>,
+    peer_ids: Vec<String>,
+    text: String,
+) -> Result<Vec<TransferProgress>, String> {
+    state
+        .engine
+        .send_private_text(peer_ids, text)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_send_private_bytes(
+    state: State<'_, AppState>,
+    peer_ids: Vec<String>,
+    filename: String,
+    bytes_base64: String,
+) -> Result<Vec<TransferProgress>, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(bytes_base64)
+        .map_err(|e| format!("base64 decode error: {e}"))?;
+    state
+        .engine
+        .send_private_bytes(peer_ids, filename, bytes)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_respond_private_offer(
+    state: State<'_, AppState>,
+    transfer_id: String,
+    accept: bool,
+) -> Result<(), String> {
+    state
+        .engine
+        .respond_private_offer(&transfer_id, accept)
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_cancel_transfer(
+    state: State<'_, AppState>,
+    transfer_id: String,
+) -> Result<(), String> {
+    state
+        .engine
+        .cancel_transfer(&transfer_id)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+async fn cmd_retry_private_transfer(
+    state: State<'_, AppState>,
+    transfer_id: String,
+) -> Result<TransferProgress, String> {
+    state
+        .engine
+        .retry_private_transfer(&transfer_id)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_read_text_preview(path: String) -> Result<String, String> {
+    let mut f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&buf[..n]).to_string())
+}
+
+#[tauri::command]
+fn cmd_clear_universal_feed(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine.clear_universal_feed().map_err(map_err)
+}
+
+#[tauri::command]
+fn cmd_clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine.clear_history().map_err(map_err)
+}
+
+/// Custom zero-bloat streaming media protocol (`raktakto://localhost/<encoded_path>`)
+/// with HTTP Range support so huge videos/audio/PDFs preview instantaneously without loading into RAM.
+fn handle_media_protocol(
+    req: tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<Vec<u8>> {
+    let raw_path = req.uri().path();
+    let trimmed = raw_path.trim_start_matches('/');
+    let decoded_raw = urlencoding::decode(trimmed).unwrap_or_default().into_owned();
+    let decoded = if cfg!(unix) && !decoded_raw.starts_with('/') {
+        format!("/{decoded_raw}")
+    } else {
+        decoded_raw
+    };
+    let path = Path::new(&decoded);
+
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => {
+            return tauri::http::Response::builder()
+                .status(404)
+                .body(Vec::new())
+                .unwrap();
+        }
+    };
+
+    let total_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mime = mime_guess::from_path(path)
+        .first_or_octet_stream()
+        .essence_str()
+        .to_string();
+
+    if let Some(range_val) = req.headers().get("range").and_then(|v| v.to_str().ok()) {
+        if let Some(spec) = range_val.strip_prefix("bytes=") {
+            let mut parts = spec.split('-');
+            let start: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let max_chunk: u64 = 2 * 1024 * 1024;
+            let requested_end = parts
+                .next()
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or_else(|| (start + max_chunk - 1).min(total_len.saturating_sub(1)));
+            let end = requested_end
+                .min(start + max_chunk - 1)
+                .min(total_len.saturating_sub(1));
+
+            if start <= end && total_len > 0 {
+                let len = (end - start + 1) as usize;
+                let mut buf = vec![0u8; len];
+                if file.seek(SeekFrom::Start(start)).is_ok() && file.read_exact(&mut buf).is_ok() {
+                    return tauri::http::Response::builder()
+                        .status(206)
+                        .header("Content-Type", mime)
+                        .header("Accept-Ranges", "bytes")
+                        .header("Content-Length", len.to_string())
+                        .header("Content-Range", format!("bytes {start}-{end}/{total_len}"))
+                        .body(buf)
+                        .unwrap();
+                }
+            }
+        }
+    }
+
+    // Non-range request (e.g. image/PDF): cap to 32 MiB to preserve ultra-low RAM
+    let read_len = total_len.min(32 * 1024 * 1024) as usize;
+    let mut buf = vec![0u8; read_len];
+    let _ = file.read_exact(&mut buf);
+    tauri::http::Response::builder()
+        .status(200)
+        .header("Content-Type", mime)
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Length", buf.len().to_string())
+        .body(buf)
+        .unwrap()
+}
+
+pub fn run() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol("raktakto", |_ctx, req| handle_media_protocol(req))
+        .setup(|app| {
+            let app_handle = app.handle().clone();
+            let engine = tauri::async_runtime::block_on(async {
+                RaktaktoEngine::start(EngineConfig::default()).await
+            })?;
+
+            // Forward real-time Rust core events to WebView UI
+            let mut rx = engine.subscribe();
+            let emitter_handle = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                while let Ok(ev) = rx.recv().await {
+                    let _ = emitter_handle.emit("raktakto://event", &ev);
+                }
+            });
+
+            app.manage(AppState { engine });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                if let Some(state) = window.app_handle().try_state::<AppState>() {
+                    state.engine.shutdown();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            cmd_local_info,
+            cmd_rotate_pin,
+            cmd_list_devices,
+            cmd_list_universal_feed,
+            cmd_list_history,
+            cmd_list_active_transfers,
+            cmd_list_pending_offers,
+            cmd_list_pending_pairs,
+            cmd_get_settings,
+            cmd_update_settings,
+            cmd_pair_qr,
+            cmd_pair_manual,
+            cmd_pair_device,
+            cmd_respond_pair,
+            cmd_revoke_device,
+            cmd_drop_universal_text,
+            cmd_drop_universal_paths,
+            cmd_drop_universal_bytes,
+            cmd_delete_universal_item,
+            cmd_download_universal_item,
+            cmd_send_private_paths,
+            cmd_send_private_text,
+            cmd_send_private_bytes,
+            cmd_respond_private_offer,
+            cmd_cancel_transfer,
+            cmd_retry_private_transfer,
+            cmd_read_text_preview,
+            cmd_clear_universal_feed,
+            cmd_clear_history,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Raktakto Drop");
+}

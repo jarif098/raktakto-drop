@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>Raktakto Drop</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>UIUserInterfaceStyle</key>
+    <string>Dark</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Raktakto Drop discovers and transfers encrypted files directly with devices on your local Wi-Fi network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_raktakto-drop._udp</string>
+    </array>
+    <key>NSCameraUsageDescription</key>
+    <string>Camera access is used to scan pairing QR codes on other Raktakto Drop devices.</string>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>ObsidianBackground</string>
+    </dict>
+</dict>
+</plist>
