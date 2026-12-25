@@ -511,7 +511,11 @@ private fun RaktaktoMobileShell(vm: RaktaktoViewModel) {
                         })
                     } else if (!item.localPath.isNullOrBlank()) {
                         SharpActionButton("Open", primary = true, compact = true, onClick = {
-                            openLocalFile(ctx, item.localPath)
+                            openLocalFile(ctx, item.localPath) { vm.notify(it) }
+                            previewItem = null
+                        })
+                        SharpActionButton("Open Folder", compact = true, onClick = {
+                            openLocalFolder(ctx, item.localPath) { vm.notify(it) }
                             previewItem = null
                         })
                     }

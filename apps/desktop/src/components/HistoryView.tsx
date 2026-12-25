@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ShieldCheck,
   ExternalLink,
+  FolderOpen,
   RotateCcw,
   Trash2,
   Copy,
@@ -171,13 +172,26 @@ export function HistoryView({ entries, onRefresh, onNotify }: HistoryViewProps) 
                       </button>
                     )}
                     {h.local_path && h.status === "completed" && (
-                      <button
-                        className="btn btn-xs"
-                        onClick={() => api.openLocalFile(h.local_path!)}
-                      >
-                        <ExternalLink size={11} />
-                        Open
-                      </button>
+                      <>
+                        <button
+                          className="btn btn-xs btn-subtle btn-icon"
+                          title="Open Folder"
+                          onClick={() =>
+                            api.revealInFolder(h.local_path!).catch((e) => onNotify(`Cannot open folder: ${e}`))
+                          }
+                        >
+                          <FolderOpen size={13} />
+                        </button>
+                        <button
+                          className="btn btn-xs"
+                          onClick={() =>
+                            api.openLocalFile(h.local_path!).catch((e) => onNotify(`Cannot open: ${e}`))
+                          }
+                        >
+                          <ExternalLink size={11} />
+                          Open
+                        </button>
+                      </>
                     )}
                     {h.channel === "private" &&
                       h.direction === "send" &&

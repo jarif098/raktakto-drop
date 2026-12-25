@@ -2,8 +2,13 @@ package com.raktakto.drop.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -861,7 +866,20 @@ private fun UniversalRowCard(
                 SharpActionButton(
                     text = "Open",
                     compact = true,
-                    onClick = { openLocalFile(ctx, item.localPath) }
+                    onClick = { openLocalFile(ctx, item.localPath) { vm.notify(it) } }
+                )
+                SharpActionButton(
+                    text = "Folder",
+                    compact = true,
+                    onClick = { openLocalFolder(ctx, item.localPath) { vm.notify(it) } },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.FolderOpen,
+                            contentDescription = "Open Folder",
+                            tint = InkSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 )
             }
 
@@ -1162,6 +1180,22 @@ fun PrivateScreen(
                     }
                     if (tx.direction == "send" && tx.status in listOf("failed", "cancelled", "declined")) {
                         SharpActionButton("Retry", compact = true, onClick = { vm.retryPrivateTransfer(tx.transferId) })
+                    }
+                    if (tx.status == "completed" && !tx.localPath.isNullOrBlank()) {
+                        SharpActionButton("Open", compact = true, onClick = { openLocalFile(ctx, tx.localPath) { vm.notify(it) } })
+                        SharpActionButton(
+                            text = "Folder",
+                            compact = true,
+                            onClick = { openLocalFolder(ctx, tx.localPath) { vm.notify(it) } },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    contentDescription = "Open Folder",
+                                    tint = InkSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -1505,7 +1539,24 @@ fun HistoryScreen(state: RaktaktoUiState, vm: RaktaktoViewModel) {
                         )
                     }
                     if (!h.localPath.isNullOrBlank() && h.status == "completed") {
-                        SharpActionButton("Open", compact = true, onClick = { openLocalFile(ctx, h.localPath) })
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IconButton(
+                                onClick = { openLocalFolder(ctx, h.localPath) { vm.notify(it) } },
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(CarbonElevated)
+                                    .border(1.dp, LineDefault, CircleShape)
+                            ) {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    contentDescription = "Open Folder",
+                                    tint = InkSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            SharpActionButton("Open", compact = true, onClick = { openLocalFile(ctx, h.localPath) { vm.notify(it) } })
+                        }
                     }
                 }
             }
@@ -1807,16 +1858,110 @@ fun CompactCarbonInput(
     }
 }
 
-fun openLocalFile(ctx: Context, path: String) {
+fun openLocalFile(ctx: Context, path: String, onError: ((String) -> Unit)? = null) {
     try {
         val file = File(path)
-        if (!file.exists()) return
+        if (!file.exists()) {
+            onError?.invoke("File not found")
+            return
+        }
+        if (file.isDirectory) {
+            openLocalFolder(ctx, path, onError)
+            return
+        }
+        val ext = file.extension.lowercase()
+        val mime = if (ext.isNotEmpty()) {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+        } else {
+            "*/*"
+        }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "*/*")
+            setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(intent, "Open with"))
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+        onError?.invoke("Cannot open file: ${t.message ?: "no compatible app"}")
+    }
+}
+
+fun openLocalFolder(ctx: Context, path: String, onError: ((String) -> Unit)? = null) {
+    try {
+        val target = File(path)
+        val folder = if (target.isDirectory) target else (target.parentFile ?: target)
+        if (!folder.exists()) {
+            onError?.invoke("Folder not found")
+            return
+        }
+
+        val extRoot = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        val folderPath = folder.absolutePath.trimEnd('/')
+        val isExternal = folderPath == extRoot || folderPath.startsWith("$extRoot/")
+        if (!isExternal) {
+            onError?.invoke("Allow storage access in Settings to open folder in file managers.")
+            return
+        }
+
+        val relPath = folderPath.removePrefix(extRoot).trimStart('/')
+        if (relPath.startsWith("Android/data")) {
+            onError?.invoke("Allow storage access in Settings to save in /storage/emulated/0/Raktakto Drop.")
+            return
+        }
+
+        val docUri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            "primary:$relPath"
+        )
+        val pm = ctx.packageManager
+
+        val dirIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+            putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val folderMimeIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(docUri, "resource/folder")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        val dirMatches = pm.queryIntentActivities(dirIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        val folderMatches = pm.queryIntentActivities(folderMimeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+
+        val seen = mutableSetOf<ComponentName>()
+        for (ri in dirMatches) {
+            seen.add(ComponentName(ri.activityInfo.packageName, ri.activityInfo.name))
+        }
+
+        val extraIntents = mutableListOf<Intent>()
+        for (ri in folderMatches) {
+            val comp = ComponentName(ri.activityInfo.packageName, ri.activityInfo.name)
+            if (seen.add(comp)) {
+                extraIntents.add(
+                    Intent(folderMimeIntent).apply { component = comp }
+                )
+            }
+        }
+
+        val primaryIntent = if (dirMatches.isNotEmpty()) {
+            dirIntent
+        } else if (folderMatches.isNotEmpty()) {
+            extraIntents.clear()
+            folderMimeIntent
+        } else {
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+
+        val chooser = Intent.createChooser(primaryIntent, "Open folder with").apply {
+            if (extraIntents.isNotEmpty()) {
+                putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toTypedArray())
+            }
+        }
+        ctx.startActivity(chooser)
+    } catch (t: Throwable) {
+        onError?.invoke("No file manager found to open folder: ${t.message ?: ""}".trim())
     }
 }

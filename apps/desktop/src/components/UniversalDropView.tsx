@@ -18,6 +18,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  FolderOpen,
   Trash2,
   ShieldCheck,
   X,
@@ -1000,13 +1001,26 @@ export function UniversalDropView({
                               Save
                             </button>
                           ) : (
-                            <button
-                              className="btn btn-xs btn-white"
-                              onClick={() => api.openLocalFile(item.local_path!)}
-                            >
-                              <ExternalLink size={12} />
-                              Open
-                            </button>
+                            <>
+                              <button
+                                className="btn btn-xs btn-subtle btn-icon"
+                                title="Open Folder"
+                                onClick={() =>
+                                  api.revealInFolder(item.local_path!).catch((e) => onNotify(`Cannot open folder: ${e}`))
+                                }
+                              >
+                                <FolderOpen size={13} />
+                              </button>
+                              <button
+                                className="btn btn-xs btn-white"
+                                onClick={() =>
+                                  api.openLocalFile(item.local_path!).catch((e) => onNotify(`Cannot open: ${e}`))
+                                }
+                              >
+                                <ExternalLink size={12} />
+                                Open
+                              </button>
+                            </>
                           )}
                         </>
                       )}

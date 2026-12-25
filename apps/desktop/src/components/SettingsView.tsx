@@ -221,7 +221,7 @@ export function SettingsView({
         <div className="settings-row">
           <div>
             <div className="settings-label">
-              App Updates · v{updateInfo?.current_version ?? "0.2.1"}
+              App Updates · v{updateInfo?.current_version ?? "0.2.2"}
             </div>
             <div className="settings-hint">
               {updateDownloading

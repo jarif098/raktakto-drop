@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Copy,
   ExternalLink,
+  FolderOpen,
   Smartphone,
   Monitor,
   Laptop,
@@ -393,13 +394,26 @@ export function PrivateDropView({
                           </button>
                         )}
                       {t.status === "completed" && t.local_path && (
-                        <button
-                          className="btn btn-xs"
-                          onClick={() => api.openLocalFile(t.local_path!)}
-                        >
-                          <ExternalLink size={12} />
-                          Open
-                        </button>
+                        <>
+                          <button
+                            className="btn btn-xs btn-subtle btn-icon"
+                            title="Open Folder"
+                            onClick={() =>
+                              api.revealInFolder(t.local_path!).catch((e) => onNotify(`Cannot open folder: ${e}`))
+                            }
+                          >
+                            <FolderOpen size={13} />
+                          </button>
+                          <button
+                            className="btn btn-xs"
+                            onClick={() =>
+                              api.openLocalFile(t.local_path!).catch((e) => onNotify(`Cannot open: ${e}`))
+                            }
+                          >
+                            <ExternalLink size={12} />
+                            Open
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
