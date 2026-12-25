@@ -117,7 +117,7 @@ export function PrivateDropView({
             Send directly to paired devices. Requires pairing; never shown in Universal Drop.
           </p>
         </div>
-        <span className="chip chip-red">
+        <span className="chip chip-warn">
           <Lock size={11} />
           Isolated Channel
         </span>
@@ -125,7 +125,7 @@ export function PrivateDropView({
 
       {pendingOffers.length > 0 && (
         <div className="panel panel-alert" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="panel-heading" style={{ marginBottom: 0, color: "#ff6b72" }}>
+          <div className="panel-heading" style={{ marginBottom: 0, color: "#fbbf24" }}>
             <span>Incoming Requests ({pendingOffers.length})</span>
           </div>
           {pendingOffers.map((offer) => (
@@ -216,7 +216,7 @@ export function PrivateDropView({
                   onClick={() => toggleSelect(dev.device_id)}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
-                    <span style={{ color: sel ? "var(--red-hover)" : "var(--ink-3)" }}>
+                    <span style={{ color: sel ? "var(--lime)" : "var(--ink-3)" }}>
                       {renderOsIcon(dev.os)}
                     </span>
                     <div style={{ minWidth: 0 }}>
@@ -332,7 +332,7 @@ export function PrivateDropView({
                   <div key={t.transfer_id} className="feed-row">
                     <div className="row-main">
                       <div className="row-top">
-                        <span className={`chip ${t.direction === "send" ? "chip-red" : "chip-ok"}`}>
+                        <span className={`chip ${t.direction === "send" ? "chip-lime" : "chip-ok"}`}>
                           {t.direction === "send" ? "OUT" : "IN"}
                         </span>
                         <span className="row-title">{t.title}</span>

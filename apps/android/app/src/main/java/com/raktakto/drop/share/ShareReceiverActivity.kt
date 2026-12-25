@@ -46,8 +46,8 @@ class ShareReceiverActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#060606")),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0F0F11"))
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0F100F")),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#131413"))
         )
         DropService.start(this)
 

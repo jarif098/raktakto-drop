@@ -40,6 +40,8 @@ export function App() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [copiedUri, setCopiedUri] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState("");
+  const [showNotifs, setShowNotifs] = useState(false);
   const [preparingUpload, setPreparingUpload] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateDownloading, setUpdateDownloading] = useState<UpdateDownloadProgress | null>(null);
@@ -302,22 +304,44 @@ export function App() {
 
   // Universal Drop syncs automatically across ALL connected LAN peers (no pairing required).
   const connectedCount = devices.filter((d) => d.status === "connected").length;
+  const pairedCount = devices.filter((d) => d.trusted).length;
   const activeTransfersCount = transfers.filter(
     (t) => t.status === "transferring" || t.status === "pending_approval"
   ).length;
+  const alertsCount =
+    pendingOffers.length +
+    pendingPairs.length +
+    (updateInfo?.update_available ? 1 : 0);
 
   return (
     <div className="window-frame">
-      <Titlebar localInfo={localInfo} connectedCount={connectedCount} />
+      <Sidebar
+        active={tab}
+        onSelect={(t) => {
+          setTab(t);
+          setShowNotifs(false);
+        }}
+        localInfo={localInfo}
+        connectedCount={connectedCount}
+        pendingOffersCount={pendingOffers.length}
+        activeTransfersCount={activeTransfersCount}
+        updateAvailable={!!updateInfo?.update_available}
+        onOpenQr={() => setShowQrModal(true)}
+        onCheckUpdate={() => checkForUpdates(true)}
+      />
 
-      <div className="app-body">
-        <Sidebar
-          active={tab}
-          onSelect={setTab}
+      <div className="shell-main">
+        <Titlebar
           localInfo={localInfo}
           connectedCount={connectedCount}
-          pendingOffersCount={pendingOffers.length}
+          totalDevices={devices.length}
+          feedCount={feed.length}
+          pairedCount={pairedCount}
           activeTransfersCount={activeTransfersCount}
+          alertsCount={alertsCount}
+          globalSearch={globalSearch}
+          onSearchChange={setGlobalSearch}
+          onToggleNotifs={() => setShowNotifs((v) => !v)}
           onOpenQr={() => setShowQrModal(true)}
         />
 
@@ -325,11 +349,11 @@ export function App() {
           {updateInfo?.update_available && !updateDismissed && (
             <div className="update-banner">
               <div className="update-banner-main">
-                <span className="chip chip-red">UPDATE v{updateInfo.latest_version}</span>
-                <span style={{ fontSize: 12.5, color: "var(--ink)" }}>
+                <span className="chip chip-warn">UPDATE v{updateInfo.latest_version}</span>
+                <span style={{ fontSize: 12, color: "var(--ink)" }}>
                   {updateDownloading
                     ? `Downloading installer… ${updateDownloading.percent.toFixed(0)}% (${formatBytes(updateDownloading.downloaded)} / ${formatBytes(updateDownloading.total)})`
-                    : `New version available (current v${updateInfo.current_version})`}
+                    : `New version ready (installed v${updateInfo.current_version})`}
                 </span>
               </div>
               {updateDownloading ? (
@@ -341,12 +365,12 @@ export function App() {
                 </div>
               ) : (
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button className="btn btn-xs btn-red" onClick={installAvailableUpdate}>
+                  <button className="btn btn-xs btn-lime" onClick={installAvailableUpdate}>
                     <Download size={12} />
                     Update Now
                   </button>
                   <button
-                    className="btn btn-xs btn-subtle"
+                    className="btn btn-xs btn-subtle btn-icon"
                     onClick={() => setUpdateDismissed(true)}
                   >
                     <X size={12} />
@@ -358,14 +382,18 @@ export function App() {
 
           {tab === "universal" && (
             <UniversalDropView
+              localInfo={localInfo}
+              devices={devices}
               items={feed}
               transfers={transfers}
               connectedCount={connectedCount}
               isDragOver={isDragOver}
+              globalSearch={globalSearch}
               preparingUpload={preparingUpload}
               onPreparingChange={setPreparingUpload}
               onPreview={setPreviewItem}
               onGoDevices={() => setTab("devices")}
+              onOpenQr={() => setShowQrModal(true)}
               onNotify={notify}
             />
           )}
@@ -406,12 +434,67 @@ export function App() {
         </main>
       </div>
 
+      {showNotifs && (
+        <div className="notif-popover">
+          <div className="panel-heading" style={{ marginBottom: 2 }}>
+            <span>Activity &amp; Alerts</span>
+            <button className="btn btn-xs btn-subtle btn-icon" onClick={() => setShowNotifs(false)}>
+              <X size={12} />
+            </button>
+          </div>
+          {alertsCount === 0 ? (
+            <div style={{ fontSize: 12, color: "var(--ink-3)", padding: "10px 4px" }}>
+              No pending transfer or pairing requests.
+            </div>
+          ) : (
+            <>
+              {updateInfo?.update_available && (
+                <div className="peer-option" onClick={installAvailableUpdate}>
+                  <div>
+                    <div className="node-name">Update v{updateInfo.latest_version}</div>
+                    <div className="node-endpoint">Click to download and install</div>
+                  </div>
+                  <span className="chip chip-warn">NEW</span>
+                </div>
+              )}
+              {pendingOffers.map((offer) => (
+                <div
+                  key={offer.transfer_id}
+                  className="peer-option"
+                  onClick={() => {
+                    setTab("private");
+                    setShowNotifs(false);
+                  }}
+                >
+                  <div>
+                    <div className="node-name">{offer.title}</div>
+                    <div className="node-endpoint">
+                      From {offer.sender_name} · {formatBytes(offer.total_size)}
+                    </div>
+                  </div>
+                  <span className="chip chip-lime">OFFER</span>
+                </div>
+              ))}
+              {pendingPairs.map((req) => (
+                <div key={req.request_id} className="peer-option">
+                  <div>
+                    <div className="node-name">Pair: {req.device_name}</div>
+                    <div className="node-endpoint">Code {req.verification_code}</div>
+                  </div>
+                  <span className="chip chip-warn">PAIR</span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
       {isDragOver && (
         <div className="drag-overlay">
           <div className="drag-reticle">
-            <Upload size={26} color="#ef2d36" />
+            <Upload size={26} color="#E2F870" />
             <div style={{ fontSize: 18, fontWeight: 700 }}>Release to drop everywhere</div>
-            <div style={{ fontSize: 12.5, color: "var(--ink-2)" }}>
+            <div style={{ fontSize: 12, color: "var(--ink-2)" }}>
               Files stream on demand when downloaded by other devices.
             </div>
           </div>

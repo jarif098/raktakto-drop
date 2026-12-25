@@ -21,7 +21,7 @@ export function PairingPromptModal({ prompt, onResolved }: PairingPromptModalPro
       <div className="modal-box" style={{ maxWidth: 420 }}>
         <div className="modal-header">
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 13 }}>
-            <ShieldAlert size={15} color="#ef2d36" />
+            <ShieldAlert size={15} color="#f59e0b" />
             Pair Request
           </div>
         </div>
@@ -40,8 +40,8 @@ export function PairingPromptModal({ prompt, onResolved }: PairingPromptModalPro
             style={{
               padding: 14,
               borderRadius: "var(--r-sm)",
-              background: "var(--bg-canvas)",
-              border: "1px solid var(--red-line)",
+              background: "var(--bg-well)",
+              border: "1px solid var(--amber-line)",
               textAlign: "center",
             }}
           >

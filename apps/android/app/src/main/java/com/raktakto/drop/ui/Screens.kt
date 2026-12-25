@@ -32,9 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -81,81 +85,228 @@ fun UniversalScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Architectural Carbon Drop Deck with precision corner reticles & micro-dot matrix
+        // Tactical LAN Mesh Operations Deck (Haulix-inspired dark matte charcoal + Volt Lime)
         item {
+            val activeTxHead = state.transfers.firstOrNull {
+                it.channel == "universal" && it.status == "transferring"
+            }
+            val focusedPeer = state.devices.firstOrNull { it.status == "connected" } ?: state.devices.firstOrNull()
+            val txPct = if (activeTxHead != null && activeTxHead.totalBytes > 0) {
+                (activeTxHead.bytesTransferred.toFloat() / activeTxHead.totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(CarbonSurface)
-                    .border(1.dp, LineDefault, RoundedCornerShape(14.dp))
+                    .border(1.dp, LineDefault, RoundedCornerShape(18.dp))
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Subtle dot-grid + corner reticles
+                    // Subtle matte topographic radar canvas + glowing volt-lime beacon
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        val step = 18.dp.toPx()
-                        var x = step
-                        while (x < size.width) {
-                            var y = step
-                            while (y < size.height) {
-                                drawCircle(
-                                    color = Color.White.copy(alpha = 0.045f),
-                                    radius = 1.dp.toPx(),
-                                    center = Offset(x, y)
-                                )
-                                y += step
+                        val w = size.width
+                        val h = size.height
+                        val gridColor = Color.White.copy(alpha = 0.04f)
+                        drawLine(gridColor, Offset(0f, h * 0.30f), Offset(w, h * 0.22f), 1.2.dp.toPx())
+                        drawLine(gridColor, Offset(0f, h * 0.65f), Offset(w, h * 0.56f), 1.2.dp.toPx())
+                        drawLine(gridColor, Offset(w * 0.28f, 0f), Offset(w * 0.35f, h), 1.2.dp.toPx())
+                        drawLine(gridColor, Offset(w * 0.72f, 0f), Offset(w * 0.66f, h), 1.2.dp.toPx())
+
+                        val beacon = Offset(w * 0.80f, h * 0.44f)
+                        drawCircle(
+                            color = VoltLime.copy(alpha = 0.07f),
+                            radius = 52.dp.toPx(),
+                            center = beacon
+                        )
+                        drawCircle(
+                            color = VoltLime.copy(alpha = 0.14f),
+                            radius = 28.dp.toPx(),
+                            center = beacon
+                        )
+                        drawCircle(
+                            color = VoltLime.copy(alpha = 0.18f),
+                            radius = 40.dp.toPx(),
+                            center = beacon,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+
+                        // Route lines to real LAN peers
+                        state.devices.take(4).forEachIndexed { idx, dev ->
+                            val target = when (idx) {
+                                0 -> Offset(w * 0.60f, h * 0.24f)
+                                1 -> Offset(w * 0.90f, h * 0.70f)
+                                2 -> Offset(w * 0.56f, h * 0.72f)
+                                else -> Offset(w * 0.88f, h * 0.18f)
                             }
-                            x += step
+                            val connected = dev.status == "connected"
+                            drawLine(
+                                color = if (connected) VoltLime.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.18f),
+                                start = beacon,
+                                end = target,
+                                strokeWidth = 1.6.dp.toPx(),
+                                pathEffect = if (connected) null else PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                            )
+                            drawCircle(
+                                color = if (connected) StatusGreen else InkMuted,
+                                radius = 4.dp.toPx(),
+                                center = target
+                            )
                         }
-                        val inset = 8.dp.toPx()
-                        val arm = 9.dp.toPx()
-                        val stroke = 1.4.dp.toPx()
-                        val tickColor = SignalRed.copy(alpha = 0.7f)
-                        // Top-left & Top-right corner reticles
-                        drawLine(tickColor, Offset(inset, inset), Offset(inset + arm, inset), stroke)
-                        drawLine(tickColor, Offset(inset, inset), Offset(inset, inset + arm), stroke)
-                        drawLine(tickColor, Offset(size.width - inset, inset), Offset(size.width - inset - arm, inset), stroke)
-                        drawLine(tickColor, Offset(size.width - inset, inset), Offset(size.width - inset, inset + arm), stroke)
+
+                        drawCircle(
+                            color = VoltLime,
+                            radius = 6.dp.toPx(),
+                            center = beacon
+                        )
                     }
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(Modifier.width(12.dp).height(2.dp).background(SignalRed))
+                            StatusChip(
+                                label = if (onlineCount == 0) "STANDBY · NO PEERS"
+                                else if (activeTxHead != null) "LIVE · ${(txPct * 100).toInt()}%"
+                                else "SYNCED · $onlineCount ONLINE",
+                                bg = if (onlineCount > 0) StatusGreenTint else CarbonElevated,
+                                fg = if (onlineCount > 0) StatusGreen else InkSecondary
+                            )
                             Text(
-                                text = if (onlineCount == 0) "UNIVERSAL DROP · READY ON LAN"
-                                else "UNIVERSAL DROP · $onlineCount SYNCED",
+                                text = state.localInfo?.localIps?.firstOrNull() ?: "LAN",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
                                 color = InkMuted
                             )
                         }
 
-                        Text(
-                            text = "Drop anything.\nIt's everywhere.",
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 27.sp,
-                            letterSpacing = (-0.6).sp,
-                            color = Color.White
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Universal Drop",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.5).sp,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = if (focusedPeer != null)
+                                    "Mesh active · ${focusedPeer.name} (${focusedPeer.os})"
+                                else "Drop anything. Appears on every Wi-Fi device.",
+                                fontSize = 12.sp,
+                                color = InkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        // Twin mini telemetry gauges (Speed Arc + Synced/Progress)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CarbonWell.copy(alpha = 0.85f))
+                                    .border(1.dp, LineSubtle, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(30.dp)) {
+                                    val ratio = if (activeTxHead != null) {
+                                        (activeTxHead.speedBytesPerSec / (50f * 1024f * 1024f)).coerceIn(0.08f, 1f)
+                                    } else 0.08f
+                                    drawArc(
+                                        color = Color.White.copy(alpha = 0.1f),
+                                        startAngle = 135f,
+                                        sweepAngle = 270f,
+                                        useCenter = false,
+                                        size = Size(size.width, size.height),
+                                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                    drawArc(
+                                        color = if (activeTxHead != null) StatusGreen else VoltLime,
+                                        startAngle = 135f,
+                                        sweepAngle = 270f * ratio,
+                                        useCenter = false,
+                                        size = Size(size.width, size.height),
+                                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
+                                Column {
+                                    Text("SPEED", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = InkMuted)
+                                    Text(
+                                        if (activeTxHead != null) "${formatBytes(activeTxHead.speedBytesPerSec)}/s" else "0.0 MB/s",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CarbonWell.copy(alpha = 0.85f))
+                                    .border(1.dp, LineSubtle, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(30.dp)) {
+                                    val sweep = if (activeTxHead != null) 360f * txPct
+                                    else if (state.feed.isNotEmpty()) 360f else 45f
+                                    drawArc(
+                                        color = Color.White.copy(alpha = 0.1f),
+                                        startAngle = -90f,
+                                        sweepAngle = 360f,
+                                        useCenter = false,
+                                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                    drawArc(
+                                        color = StatusAmber,
+                                        startAngle = -90f,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        if (activeTxHead != null) "DONE" else "FEED",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.sp,
+                                        color = InkMuted
+                                    )
+                                    Text(
+                                        if (activeTxHead != null) "${(txPct * 100).toInt()}%" else "${state.feed.size} items",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                }
+                            }
+                        }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SharpActionButton(
-                                text = "Files",
+                                text = "Drop Files",
                                 primary = true,
                                 onClick = { filePicker.launch(arrayOf("*/*")) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Default.UploadFile, contentDescription = null, tint = WhitePillInk, modifier = Modifier.size(15.dp))
                                 }
                             )
                             SharpActionButton(
@@ -178,27 +329,27 @@ fun UniversalScreen(
                     }
                 }
 
-                // Integrated bottom `>` command composer
+                // Integrated pill `>` quick-drop composer
                 HorizontalDivider(color = LineSubtle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF08080A))
+                        .background(CarbonWell)
                         .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(">", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = SignalRed, fontSize = 14.sp)
+                    Text(">", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = VoltLime, fontSize = 14.sp)
                     Box(modifier = Modifier.weight(1f)) {
                         if (textDraft.isEmpty()) {
-                            Text("Drop text, code, or link...", color = InkMuted, fontSize = 13.sp)
+                            Text("Drop text, code, or link...", color = InkMuted, fontSize = 12.5.sp)
                         }
                         BasicTextField(
                             value = textDraft,
                             onValueChange = { textDraft = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = InkPrimary, fontSize = 13.sp),
-                            cursorBrush = SolidColor(SignalRed),
+                            textStyle = TextStyle(color = InkPrimary, fontSize = 12.5.sp),
+                            cursorBrush = SolidColor(VoltLime),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -240,7 +391,7 @@ fun UniversalScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StatusChip("UPLOADING", SignalRedTint, Color(0xFFFF6B72))
+                        StatusChip("UPLOADING", VoltLimeTint, VoltLime)
                         Text(
                             localUpload.title,
                             color = InkPrimary,
@@ -318,8 +469,8 @@ fun UniversalScreen(
                 ) {
                     StatusChip(
                         if (isUpload) "UPLOADING" else "DOWNLOADING",
-                        if (isUpload) SignalRedTint else StatusGreenTint,
-                        if (isUpload) Color(0xFFFF6B72) else StatusGreen
+                        if (isUpload) VoltLimeTint else StatusGreenTint,
+                        if (isUpload) VoltLime else StatusGreen
                     )
                     Text(
                         tx.title,
@@ -371,46 +522,40 @@ fun UniversalScreen(
             }
         }
 
-        // Underline filter strip
+        // Solid-pill filter strip echoing reference image
         item {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val tabs = listOf(
-                        "all" to "All (${state.feed.size})",
-                        "files" to "Files",
-                        "images" to "Images",
-                        "text" to "Text"
-                    )
-                    tabs.forEach { (key, label) ->
-                        val active = filter == key
-                        Column(
-                            modifier = Modifier
-                                .clickable { filter = key }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) InkPrimary else InkMuted
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(24.dp)
-                                    .height(2.dp)
-                                    .background(if (active) SignalRed else Color.Transparent)
-                            )
-                        }
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(CarbonSurface)
+                    .border(1.dp, LineSubtle, CircleShape)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val tabs = listOf(
+                    "all" to "All (${state.feed.size})",
+                    "files" to "Files",
+                    "images" to "Images",
+                    "text" to "Text"
+                )
+                tabs.forEach { (key, label) ->
+                    val active = filter == key
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) WhitePill else Color.Transparent)
+                            .clickable { filter = key }
+                            .padding(horizontal = 13.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) WhitePillInk else InkSecondary
+                        )
                     }
                 }
-                HorizontalDivider(color = LineSubtle)
             }
         }
 
@@ -644,7 +789,7 @@ fun PrivateScreen(
                     Text("Private Drop", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = InkPrimary)
                     Text("Requires pairing. Never shown in Universal Drop.", fontSize = 12.sp, color = InkMuted)
                 }
-                StatusChip("ISOLATED", SignalRedTint, Color(0xFFFF6B72))
+                StatusChip("ISOLATED", StatusAmberTint, StatusAmber)
             }
         }
 
@@ -732,7 +877,7 @@ fun PrivateScreen(
                                     .border(1.5.dp, if (sel) SignalRed else LineStrong, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (sel) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                if (sel) Icon(Icons.Default.Check, contentDescription = null, tint = WhitePillInk, modifier = Modifier.size(12.dp))
                             }
                         }
                     }
@@ -745,7 +890,7 @@ fun PrivateScreen(
                         onClick = { filePicker.launch(arrayOf("*/*")) },
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = {
-                            Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.UploadFile, contentDescription = null, tint = WhitePillInk, modifier = Modifier.size(15.dp))
                         }
                     )
 
@@ -831,8 +976,8 @@ fun PrivateScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusChip(
                         if (tx.direction == "send") "OUT" else "IN",
-                        if (tx.direction == "send") SignalRedTint else StatusGreenTint,
-                        if (tx.direction == "send") Color(0xFFFF6B72) else StatusGreen
+                        if (tx.direction == "send") VoltLimeTint else StatusGreenTint,
+                        if (tx.direction == "send") VoltLime else StatusGreen
                     )
                     Text(tx.title, color = InkPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     StatusChip(tx.status.replace("_", " ").uppercase())
@@ -929,7 +1074,7 @@ fun DevicesScreen(state: RaktaktoUiState, vm: RaktaktoViewModel) {
                         qrScanner.launch(opts)
                     },
                     leadingIcon = {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = WhitePillInk, modifier = Modifier.size(14.dp))
                     }
                 )
             }
@@ -1217,7 +1362,7 @@ fun HistoryScreen(state: RaktaktoUiState, vm: RaktaktoViewModel) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(h.title, color = InkPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            StatusChip(h.channel.uppercase(), if (h.channel == "private") SignalRedTint else CarbonHover, if (h.channel == "private") Color(0xFFFF6B72) else InkSecondary)
+                            StatusChip(h.channel.uppercase(), if (h.channel == "private") StatusAmberTint else CarbonHover, if (h.channel == "private") StatusAmber else InkSecondary)
                         }
                         Text(
                             "${h.peerName} · ${formatBytes(h.totalBytes)} · ${h.status}" + if (h.blake3Verified) " · BLAKE3" else "",
@@ -1315,8 +1460,8 @@ fun SettingsScreen(state: RaktaktoUiState, vm: RaktaktoViewModel) {
                     SectionEyebrow("Save Folder")
                     StatusChip(
                         if (state.hasStorageAccess) "GRANTED" else "NEEDS ACCESS",
-                        if (state.hasStorageAccess) StatusGreenTint else SignalRedTint,
-                        if (state.hasStorageAccess) StatusGreen else Color(0xFFFF6B72)
+                        if (state.hasStorageAccess) StatusGreenTint else StatusAmberTint,
+                        if (state.hasStorageAccess) StatusGreen else StatusAmber
                     )
                 }
                 CompactCarbonInput(

@@ -1,85 +1,176 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Minus, Square, Copy, X } from "lucide-react";
+import {
+  Minus,
+  Square,
+  Copy,
+  X,
+  Search,
+  Bell,
+  Radio,
+  Layers,
+  ShieldCheck,
+  Activity,
+} from "lucide-react";
 import type { LocalNodeInfo } from "../lib/api";
 
 interface TitlebarProps {
   localInfo: LocalNodeInfo | null;
   connectedCount: number;
+  totalDevices: number;
+  feedCount: number;
+  pairedCount: number;
+  activeTransfersCount: number;
+  alertsCount: number;
+  globalSearch: string;
+  onSearchChange: (q: string) => void;
+  onToggleNotifs: () => void;
+  onOpenQr: () => void;
 }
 
-export function BrandMark({ size = 18 }: { size?: number }) {
+export function BrandMark({ size = 24 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
       <defs>
-        <clipPath id="raktakto-drop-clip">
-          <path d="M12 3.8C12 3.8 6.8 10.2 6.8 14.2C6.8 17.1 9.13 19.4 12 19.4C14.87 19.4 17.2 17.1 17.2 14.2C17.2 10.2 12 3.8 12 3.8Z" />
+        <clipPath id="raktakto-lime-clip">
+          <path d="M14 2.8C14 2.8 6.2 11.8 6.2 17.4C6.2 21.7 9.69 25.2 14 25.2C18.31 25.2 21.8 21.7 21.8 17.4C21.8 11.8 14 2.8 14 2.8Z" />
         </clipPath>
       </defs>
-      <rect x="1" y="1" width="22" height="22" rx="5" fill="#101012" stroke="#28282E" strokeWidth="1" />
-      <g clipPath="url(#raktakto-drop-clip)">
-        <polygon points="5,3 19,3 19,8.4 5,18.8" fill="#DC1E28" />
-        <polygon points="5,20.5 19,10.1 19,21 5,21" fill="#B6151E" />
+      <g clipPath="url(#raktakto-lime-clip)">
+        <polygon points="3,1 25,1 25,9.5 3,23.5" fill="#E2F870" />
+        <polygon points="3,25.5 25,11.5 25,27 3,27" fill="#B8D94B" />
       </g>
     </svg>
   );
 }
 
-export function Titlebar({ localInfo, connectedCount }: TitlebarProps) {
+export function Titlebar({
+  localInfo,
+  connectedCount,
+  totalDevices,
+  feedCount,
+  pairedCount,
+  activeTransfersCount,
+  alertsCount,
+  globalSearch,
+  onSearchChange,
+  onToggleNotifs,
+  onOpenQr,
+}: TitlebarProps) {
   const [maximized, setMaximized] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const appWindow = getCurrentWindow();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   async function handleToggleMax() {
     await appWindow.toggleMaximize();
     setMaximized(await appWindow.isMaximized());
   }
 
+  const initials = (localInfo?.name ?? "RD")
+    .split(/[\s\-_]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("") || "RD";
+
   return (
-    <header className="titlebar">
-      <div className="titlebar-drag" data-tauri-drag-region>
-        <div className="titlebar-brand" data-tauri-drag-region>
-          <BrandMark size={18} />
-          <span data-tauri-drag-region>Raktakto Drop</span>
-        </div>
-
-        <span className="titlebar-divider" />
-
-        <div className="titlebar-status" data-tauri-drag-region>
-          <span className={`live-dot ${connectedCount === 0 ? "idle" : ""}`} />
-          <span data-tauri-drag-region>
-            {localInfo ? `${localInfo.local_ips[0] ?? "127.0.0.1"}:${localInfo.port}` : "Starting..."}
-          </span>
-          <span style={{ color: "var(--ink-4)" }}>/</span>
-          <span data-tauri-drag-region>
-            {connectedCount === 0
-              ? "No peers online"
-              : `${connectedCount} ${connectedCount === 1 ? "device" : "devices"} online`}
-          </span>
+    <header className="topbar">
+      <div className="topbar-drag" data-tauri-drag-region>
+        <div className="metric-strip">
+          <div className={`metric-chip ${connectedCount > 0 ? "live" : ""}`}>
+            <Radio size={12} />
+            <span>Online</span>
+            <strong>
+              {connectedCount}/{Math.max(totalDevices, connectedCount)}
+            </strong>
+          </div>
+          <div className="metric-chip">
+            <Layers size={12} />
+            <span>Feed</span>
+            <strong>{feedCount}</strong>
+          </div>
+          <div className="metric-chip">
+            <ShieldCheck size={12} />
+            <span>Paired</span>
+            <strong>{pairedCount}</strong>
+          </div>
+          <div className="metric-chip">
+            <Activity size={12} />
+            <span>Transfers</span>
+            <strong>{activeTransfersCount}</strong>
+          </div>
         </div>
       </div>
 
-      <div className="window-controls">
+      <div className="topbar-right">
+        <div className="top-search">
+          <Search size={13} />
+          <input
+            ref={searchRef}
+            placeholder="Search drops..."
+            value={globalSearch}
+            onChange={(e) => onSearchChange(e.target.value)}
+          />
+          <span className="top-search-kbd">Ctrl K</span>
+        </div>
+
         <button
-          className="win-btn"
-          title="Minimize"
-          onClick={() => appWindow.minimize()}
+          className="icon-circle-btn"
+          title="Notifications & requests"
+          onClick={onToggleNotifs}
         >
-          <Minus size={14} />
+          <Bell size={14} />
+          {alertsCount > 0 && <span className="bell-dot">{alertsCount}</span>}
         </button>
+
         <button
-          className="win-btn"
-          title={maximized ? "Restore" : "Maximize"}
-          onClick={handleToggleMax}
+          className="node-profile-pill"
+          title="Show pairing QR & PIN"
+          onClick={onOpenQr}
         >
-          {maximized ? <Copy size={12} /> : <Square size={12} />}
+          <span className="node-avatar">{initials}</span>
+          <span className="node-profile-meta">
+            <span className="node-profile-name">{localInfo?.name ?? "This Device"}</span>
+            <span className="node-profile-sub">
+              {localInfo ? `${localInfo.local_ips[0] ?? "127.0.0.1"}:${localInfo.port}` : "Starting"}
+            </span>
+          </span>
         </button>
-        <button
-          className="win-btn close"
-          title="Close"
-          onClick={() => appWindow.close()}
-        >
-          <X size={14} />
-        </button>
+
+        <div className="window-controls">
+          <button
+            className="win-btn"
+            title="Minimize"
+            onClick={() => appWindow.minimize()}
+          >
+            <Minus size={13} />
+          </button>
+          <button
+            className="win-btn"
+            title={maximized ? "Restore" : "Maximize"}
+            onClick={handleToggleMax}
+          >
+            {maximized ? <Copy size={11} /> : <Square size={11} />}
+          </button>
+          <button
+            className="win-btn close"
+            title="Close"
+            onClick={() => appWindow.close()}
+          >
+            <X size={13} />
+          </button>
+        </div>
       </div>
     </header>
   );

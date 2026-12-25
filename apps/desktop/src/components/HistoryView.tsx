@@ -59,8 +59,8 @@ export function HistoryView({ entries, onRefresh, onNotify }: HistoryViewProps) 
         )}
       </div>
 
-      <div className="feed-bar">
-        <div className="tab-strip">
+      <div className="control-bar">
+        <div className="pill-tabs">
           {(
             [
               ["all", "All"],
@@ -70,11 +70,11 @@ export function HistoryView({ entries, onRefresh, onNotify }: HistoryViewProps) 
           ).map(([c, label]) => (
             <button
               key={c}
-              className={`tab-btn ${channel === c ? "active" : ""}`}
+              className={`pill-tab ${channel === c ? "active" : ""}`}
               onClick={() => setChannel(c)}
             >
               <span>{label}</span>
-              <span className="tab-num">
+              <span className="pill-tab-num">
                 {c === "all" ? entries.length : entries.filter((e) => e.channel === c).length}
               </span>
             </button>
@@ -117,9 +117,9 @@ export function HistoryView({ entries, onRefresh, onNotify }: HistoryViewProps) 
                 <td>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: 260 }}>
                     {h.direction === "send" ? (
-                      <ArrowUpRight size={14} color="#ef2d36" style={{ flexShrink: 0 }} />
+                      <ArrowUpRight size={14} color="#E2F870" style={{ flexShrink: 0 }} />
                     ) : (
-                      <ArrowDownLeft size={14} color="#22c55e" style={{ flexShrink: 0 }} />
+                      <ArrowDownLeft size={14} color="#4ADE80" style={{ flexShrink: 0 }} />
                     )}
                     <span className="row-title" style={{ fontSize: 12.5 }}>{h.title}</span>
                   </div>

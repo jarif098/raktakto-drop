@@ -220,7 +220,7 @@ export function DevicesView({
                 style={{
                   width: 38,
                   height: 38,
-                  color: dev.status === "connected" ? "var(--red-hover)" : "var(--ink-3)",
+                  color: dev.status === "connected" ? "var(--emerald)" : "var(--ink-3)",
                   cursor: "default",
                 }}
               >
@@ -242,7 +242,7 @@ export function DevicesView({
                     {dev.status}
                   </span>
                   {dev.trusted ? (
-                    <span className="chip">
+                    <span className="chip chip-lime">
                       <ShieldCheck size={10} />
                       Private Paired
                     </span>

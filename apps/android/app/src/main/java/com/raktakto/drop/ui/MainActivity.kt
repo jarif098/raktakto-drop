@@ -52,8 +52,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#060606")),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0A0A0B"))
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0F100F")),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#131413"))
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
@@ -157,56 +157,51 @@ private fun RaktaktoMobileShell(vm: RaktaktoViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .padding(horizontal = 16.dp),
+                        .height(56.dp)
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    RaktaktoBrandMark(size = 24.dp)
+
+                    // Compact telemetry pill echoing top-left reference ticker
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(CarbonSurface)
+                            .border(1.dp, LineSubtle, CircleShape)
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        RaktaktoBrandMark(size = 24.dp)
-                        Column {
-                            Text(
-                                "Raktakto Drop",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = InkPrimary,
-                                letterSpacing = (-0.2).sp
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (onlineCount > 0) StatusGreen else InkMuted)
-                                )
-                                Text(
-                                    text = "${state.localInfo?.localIps?.firstOrNull() ?: "LAN"} · ${if (onlineCount == 0) "scanning" else "$onlineCount online"}",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp,
-                                    color = InkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (onlineCount > 0) StatusGreen else InkMuted)
+                        )
+                        Text(
+                            text = if (onlineCount == 0) "LAN · scanning"
+                            else "$onlineCount/${state.devices.size} online · ${state.feed.size} items",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     IconButton(
                         onClick = { showQuickQr = true },
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(CarbonElevated)
-                            .border(1.dp, LineDefault, RoundedCornerShape(7.dp))
+                            .clip(CircleShape)
+                            .background(CarbonSurface)
+                            .border(1.dp, LineSubtle, CircleShape)
                     ) {
-                        Icon(Icons.Default.QrCode2, contentDescription = "Show QR", tint = InkPrimary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.QrCode2, contentDescription = "Show QR", tint = InkPrimary, modifier = Modifier.size(17.dp))
                     }
                 }
                 HorizontalDivider(color = LineSubtle)
@@ -329,7 +324,8 @@ private fun RaktaktoMobileShell(vm: RaktaktoViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp),
+                        .height(64.dp)
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     NavTab.entries.forEach { tab ->
@@ -340,41 +336,39 @@ private fun RaktaktoMobileShell(vm: RaktaktoViewModel) {
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clickable { activeTab = tab },
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            // Top 2dp crimson indicator bar (zero Material pill blob)
                             Box(
                                 modifier = Modifier
-                                    .width(26.dp)
-                                    .height(2.dp)
-                                    .background(if (selected) SignalRed else Color.Transparent)
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Box {
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) WhitePill else Color.Transparent),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
                                     tab.icon,
                                     contentDescription = tab.label,
-                                    tint = if (selected) SignalRedBright else InkMuted,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = if (selected) WhitePillInk else InkMuted,
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 if (hasAlert) {
                                     Box(
                                         modifier = Modifier
-                                            .size(7.dp)
+                                            .size(8.dp)
                                             .align(Alignment.TopEnd)
                                             .clip(CircleShape)
-                                            .background(SignalRed)
+                                            .background(AlertCoral)
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (selected) InkPrimary else InkMuted
                             )
-                            Spacer(Modifier.height(6.dp))
                         }
                     }
                 }

@@ -5,8 +5,10 @@ import {
   Clock,
   SlidersHorizontal,
   QrCode,
+  RefreshCw,
 } from "lucide-react";
 import type { LocalNodeInfo } from "../lib/api";
+import { BrandMark } from "./Titlebar";
 
 export type NavTab = "universal" | "private" | "devices" | "history" | "settings";
 
@@ -17,7 +19,9 @@ interface SidebarProps {
   connectedCount: number;
   pendingOffersCount: number;
   activeTransfersCount: number;
+  updateAvailable: boolean;
   onOpenQr: () => void;
+  onCheckUpdate: () => void;
 }
 
 export function Sidebar({
@@ -27,81 +31,102 @@ export function Sidebar({
   connectedCount,
   pendingOffersCount,
   activeTransfersCount,
+  updateAvailable,
   onOpenQr,
+  onCheckUpdate,
 }: SidebarProps) {
-  const primaryNav: { id: NavTab; label: string; icon: JSX.Element; count?: number; alert?: boolean }[] = [
-    { id: "universal", label: "Universal Drop", icon: <Globe size={15} /> },
+  const navItems: {
+    id: NavTab;
+    label: string;
+    icon: JSX.Element;
+    badge?: number;
+    danger?: boolean;
+  }[] = [
+    { id: "universal", label: "Universal Drop", icon: <Globe size={17} /> },
     {
       id: "private",
       label: "Private Drop",
-      icon: <Lock size={15} />,
-      count: pendingOffersCount > 0 ? pendingOffersCount : undefined,
-      alert: pendingOffersCount > 0,
+      icon: <Lock size={16} />,
+      badge: pendingOffersCount > 0 ? pendingOffersCount : undefined,
+      danger: true,
     },
     {
       id: "devices",
       label: "Devices",
-      icon: <Laptop size={15} />,
-      count: connectedCount > 0 ? connectedCount : undefined,
+      icon: <Laptop size={16} />,
+      badge: connectedCount > 0 ? connectedCount : undefined,
     },
     {
       id: "history",
       label: "Transfer History",
-      icon: <Clock size={15} />,
-      count: activeTransfersCount > 0 ? activeTransfersCount : undefined,
-      alert: activeTransfersCount > 0,
+      icon: <Clock size={16} />,
+      badge: activeTransfersCount > 0 ? activeTransfersCount : undefined,
     },
-    { id: "settings", label: "Settings", icon: <SlidersHorizontal size={15} /> },
+    { id: "settings", label: "Settings", icon: <SlidersHorizontal size={16} /> },
   ];
 
   return (
-    <aside className="rail">
-      <div>
-        <div className="nav-section-label">Workspace</div>
-        <nav className="nav-stack">
-          {primaryNav.map((item) => (
+    <aside className="icon-rail">
+      <div className="rail-top-group">
+        <button
+          className="rail-brand-btn"
+          title="Raktakto Drop"
+          onClick={() => onSelect("universal")}
+        >
+          <BrandMark size={26} />
+        </button>
+
+        <nav className="rail-nav-stack">
+          {navItems.map((item) => (
             <button
               key={item.id}
-              className={`nav-item ${active === item.id ? "active" : ""}`}
+              className={`rail-btn ${active === item.id ? "active" : ""}`}
+              title={item.label}
               onClick={() => onSelect(item.id)}
             >
               {item.icon}
-              <span>{item.label}</span>
-              {item.count !== undefined && (
-                <span className={`nav-count ${item.alert ? "alert" : ""}`}>
-                  {item.count}
+              {item.badge !== undefined && (
+                <span className={`rail-badge ${item.danger ? "danger" : ""}`}>
+                  {item.badge}
                 </span>
               )}
             </button>
           ))}
         </nav>
+
+        <div className="rail-divider" />
+
+        <div className="rail-nav-stack">
+          <button
+            className="rail-btn"
+            title="Show Pairing QR"
+            onClick={onOpenQr}
+          >
+            <QrCode size={16} />
+          </button>
+          <button
+            className="rail-btn"
+            title={updateAvailable ? "Update available" : "Check for updates"}
+            onClick={onCheckUpdate}
+          >
+            <RefreshCw size={15} />
+            {updateAvailable && <span className="rail-badge">!</span>}
+          </button>
+        </div>
       </div>
 
-      <div className="node-dock">
-        <div className="node-dock-card">
-          <div className="node-dock-top">
-            <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-              <span className="live-dot" />
-              <span className="node-name">{localInfo?.name ?? "This Device"}</span>
-            </div>
-            <button
-              className="btn btn-subtle btn-icon"
-              title="Show Pairing QR"
-              onClick={onOpenQr}
-            >
-              <QrCode size={14} />
-            </button>
-          </div>
-          <div className="node-endpoint">
-            {localInfo?.local_ips?.[0] ?? "127.0.0.1"}:{localInfo?.port ?? 47821}
-          </div>
-          {localInfo && (
-            <div className="node-pin-row">
-              <span>PIN</span>
-              <span className="node-pin-val">{localInfo.pairing_pin}</span>
-            </div>
-          )}
-        </div>
+      <div className="rail-bottom-group">
+        <button
+          className="rail-status-ring"
+          title={
+            localInfo
+              ? `${localInfo.name} · PIN ${localInfo.pairing_pin}`
+              : "Initializing..."
+          }
+          onClick={onOpenQr}
+        >
+          <span className={`live-dot ${connectedCount > 0 ? "lime" : "idle"}`} />
+        </button>
       </div>
     </aside>
   );

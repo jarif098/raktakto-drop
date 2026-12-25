@@ -25,46 +25,63 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Pure Carbon & Signal Blood-Red palette (zero bluish slate, zero neon pink)
-val CarbonCanvas = Color(0xFF060606)
-val CarbonRail = Color(0xFF0A0A0B)
-val CarbonSurface = Color(0xFF0F0F11)
-val CarbonElevated = Color(0xFF161619)
-val CarbonHover = Color(0xFF1E1E22)
+// Tactical Matte Charcoal + Volt Lime / Emerald / Amber Operations Palette
+val CarbonCanvas = Color(0xFF0F100F)
+val CarbonRail = Color(0xFF131413)
+val CarbonSurface = Color(0xFF171817)
+val CarbonElevated = Color(0xFF202220)
+val CarbonHover = Color(0xFF282B28)
+val CarbonWell = Color(0xFF0C0D0C)
 
-val LineSubtle = Color(0xFF1D1D21)
-val LineDefault = Color(0xFF28282E)
-val LineStrong = Color(0xFF383840)
+val LineSubtle = Color(0x12FFFFFF)
+val LineDefault = Color(0x1CFFFFFF)
+val LineStrong = Color(0x2DFFFFFF)
 
-val SignalRed = Color(0xFFDC1E28)
-val SignalRedBright = Color(0xFFEF2D36)
-val SignalRedTint = Color(0x1EDC1E28)
-val SignalRedLine = Color(0x6BDC1E28)
+val VoltLime = Color(0xFFE2F870)
+val VoltLimeDim = Color(0xFFB8D94B)
+val VoltLimeTint = Color(0x1FE2F870)
+val VoltLimeLine = Color(0x55E2F870)
 
-val InkPrimary = Color(0xFFF4F4F5)
-val InkSecondary = Color(0xFFA1A1AA)
-val InkMuted = Color(0xFF686872)
-val InkFaint = Color(0xFF42424A)
+val WhitePill = Color(0xFFF4F4F2)
+val WhitePillInk = Color(0xFF111211)
 
-val StatusGreen = Color(0xFF22C55E)
-val StatusGreenTint = Color(0x1E22C55E)
-val StatusAmber = Color(0xFFEAB308)
-val StatusAmberTint = Color(0x1EEAB308)
+val StatusGreen = Color(0xFF4ADE80)
+val StatusGreenSolid = Color(0xFF3CCB6E)
+val StatusGreenTint = Color(0x224ADE80)
+
+val StatusAmber = Color(0xFFF59E0B)
+val StatusAmberTint = Color(0x1CF59E0B)
+val StatusAmberLine = Color(0x4DF59E0B)
+
+val AlertCoral = Color(0xFFE5484D)
+val AlertCoralTint = Color(0x22E5484D)
+val AlertCoralLine = Color(0x60E5484D)
+
+// Semantic aliases so all existing screens stay source-compatible
+val SignalRed = VoltLime
+val SignalRedBright = VoltLime
+val SignalRedTint = StatusAmberTint
+val SignalRedLine = StatusAmberLine
+
+val InkPrimary = Color(0xFFF2F3F1)
+val InkSecondary = Color(0xFFA5A8A3)
+val InkMuted = Color(0xFF6F736E)
+val InkFaint = Color(0xFF4B4F4A)
 
 // Backwards-compatible aliases
 val ObsidianBg = CarbonCanvas
 val ObsidianSurface = CarbonSurface
 val ObsidianSurface2 = CarbonElevated
-val Crimson = SignalRed
-val CrimsonBright = SignalRedBright
+val Crimson = VoltLime
+val CrimsonBright = VoltLime
 val TextPrimary = InkPrimary
 val TextSecondary = InkSecondary
 val Emerald = StatusGreen
 
 private val RaktaktoDarkScheme = darkColorScheme(
-    primary = SignalRed,
-    onPrimary = Color.White,
-    secondary = SignalRedBright,
+    primary = VoltLime,
+    onPrimary = WhitePillInk,
+    secondary = StatusGreen,
     background = CarbonCanvas,
     surface = CarbonSurface,
     surfaceVariant = CarbonElevated,
@@ -72,7 +89,7 @@ private val RaktaktoDarkScheme = darkColorScheme(
     onSurface = InkPrimary,
     onSurfaceVariant = InkSecondary,
     outline = LineDefault,
-    error = Color(0xFFFF6B72)
+    error = AlertCoral
 )
 
 @Composable
@@ -83,36 +100,26 @@ fun RaktaktoTheme(content: @Composable () -> Unit) {
     )
 }
 
-/** Custom geometric Raktakto Drop bisected-droplet mark matching flagship logo & desktop app. */
+/** Custom geometric Raktakto Drop bisected-droplet mark in Volt Lime. */
 @Composable
 fun RaktaktoBrandMark(size: Dp = 24.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        drawRoundRect(
-            color = Color(0xFF101012),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.22f, h * 0.22f)
-        )
-        drawRoundRect(
-            color = Color(0xFF28282E),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.22f, h * 0.22f),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.045f)
-        )
         val drop = Path().apply {
-            moveTo(w * 0.50f, h * 0.17f)
-            cubicTo(w * 0.50f, h * 0.17f, w * 0.28f, h * 0.44f, w * 0.28f, h * 0.60f)
-            cubicTo(w * 0.28f, h * 0.72f, w * 0.38f, h * 0.81f, w * 0.50f, h * 0.81f)
-            cubicTo(w * 0.62f, h * 0.81f, w * 0.72f, h * 0.72f, w * 0.72f, h * 0.60f)
-            cubicTo(w * 0.72f, h * 0.44f, w * 0.50f, h * 0.17f, w * 0.50f, h * 0.17f)
+            moveTo(w * 0.50f, h * 0.10f)
+            cubicTo(w * 0.50f, h * 0.10f, w * 0.22f, h * 0.42f, w * 0.22f, h * 0.62f)
+            cubicTo(w * 0.22f, h * 0.78f, w * 0.34f, h * 0.90f, w * 0.50f, h * 0.90f)
+            cubicTo(w * 0.66f, h * 0.90f, w * 0.78f, h * 0.78f, w * 0.78f, h * 0.62f)
+            cubicTo(w * 0.78f, h * 0.42f, w * 0.50f, h * 0.10f, w * 0.50f, h * 0.10f)
             close()
         }
-        drawPath(drop, color = SignalRed)
-        // Diagonal negative-space transfer slash matching anodized emblem
+        drawPath(drop, color = VoltLime)
         drawLine(
-            color = Color(0xFF101012),
-            start = Offset(w * 0.24f, h * 0.77f),
-            end = Offset(w * 0.74f, h * 0.40f),
-            strokeWidth = w * 0.085f
+            color = CarbonRail,
+            start = Offset(w * 0.14f, h * 0.80f),
+            end = Offset(w * 0.84f, h * 0.36f),
+            strokeWidth = w * 0.105f
         )
     }
 }
@@ -125,14 +132,14 @@ fun StatusChip(
 ) {
     Box(
         modifier = Modifier
-            .background(bg, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .background(bg, CircleShape)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Text(
             text = label,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
             color = fg
         )
     }
@@ -151,31 +158,31 @@ fun SharpActionButton(
 ) {
     val bg = when {
         !enabled -> CarbonElevated.copy(alpha = 0.5f)
-        primary -> SignalRed
+        primary -> VoltLime
         dangerOutline -> Color.Transparent
         else -> CarbonElevated
     }
     val border = when {
         !enabled -> LineSubtle
-        primary -> SignalRed
-        dangerOutline -> SignalRedLine
+        primary -> VoltLime
+        dangerOutline -> AlertCoralLine
         else -> LineDefault
     }
     val fg = when {
         !enabled -> InkMuted
-        primary -> Color.White
-        dangerOutline -> Color(0xFFFF6B72)
+        primary -> WhitePillInk
+        dangerOutline -> Color(0xFFFF7C80)
         else -> InkPrimary
     }
 
     Row(
         modifier = modifier
             .height(if (compact) 30.dp else 38.dp)
-            .clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))
+            .clip(CircleShape)
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(if (compact) 6.dp else 8.dp))
+            .border(1.dp, border, CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (compact) 10.dp else 14.dp),
+            .padding(horizontal = if (compact) 12.dp else 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -186,7 +193,7 @@ fun SharpActionButton(
         Text(
             text = text,
             color = fg,
-            fontSize = if (compact) 12.sp else 13.sp,
+            fontSize = if (compact) 11.5.sp else 12.5.sp,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -203,8 +210,8 @@ fun CarbonToggle(
             .width(40.dp)
             .height(22.dp)
             .clip(CircleShape)
-            .background(if (checked) SignalRed else CarbonHover)
-            .border(1.dp, if (checked) SignalRed else LineStrong, CircleShape)
+            .background(if (checked) StatusGreenSolid else CarbonHover)
+            .border(1.dp, if (checked) StatusGreenSolid else LineDefault, CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onToggle)
             .padding(3.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
@@ -231,7 +238,7 @@ fun SectionEyebrow(
         Text(
             text = text.uppercase(),
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp,
             color = InkMuted
@@ -240,7 +247,7 @@ fun SectionEyebrow(
             Text(
                 text = trailing,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
                 color = InkMuted
             )
         }
@@ -257,12 +264,15 @@ fun QuietEmptyBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 36.dp, horizontal = 16.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(CarbonSurface)
+            .border(1.dp, LineSubtle, RoundedCornerShape(16.dp))
+            .padding(vertical = 28.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkSecondary)
-        Text(subtitle, fontSize = 12.5.sp, color = InkMuted)
+        Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = InkSecondary)
+        Text(subtitle, fontSize = 12.sp, color = InkMuted)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(6.dp))
             SharpActionButton(text = actionLabel, onClick = onAction, compact = true)
